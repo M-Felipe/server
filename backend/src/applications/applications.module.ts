@@ -1,5 +1,6 @@
 import { Global, Module } from '@nestjs/common'
 import { AdminModule } from './admin/admin.module.js'
+import { CalendarModule } from './calendar/calendar.module.js'
 import { CommentsModule } from './comments/comments.module.js'
 import { FilesModule } from './files/files.module.js'
 import { NotificationsModule } from './notifications/notifications.module.js'
@@ -11,7 +12,7 @@ import { WebDAVModule } from './webdav/webdav.module.js'
 
 @Global()
 @Module({
-  imports: [UsersModule, SpacesModule, SharesModule, FilesModule, WebDAVModule, AdminModule, CommentsModule, NotificationsModule, SyncModule],
+  imports: [UsersModule, SpacesModule, SharesModule, FilesModule, WebDAVModule, AdminModule, CommentsModule, NotificationsModule, SyncModule, CalendarModule],
   exports: [UsersModule, SpacesModule, SharesModule, FilesModule, WebDAVModule, CommentsModule, NotificationsModule]
 })
 export class ApplicationsModule {}

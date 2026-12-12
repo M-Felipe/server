@@ -15,6 +15,7 @@
     "ng": "ng",
     "build": "ng build",
     "build:dev": "ng build --configuration development",
+    "test": "ng test",
     "lint": "ng lint",
     "lint:staged": "if git diff --cached --name-only --diff-filter=ACM --relative -- . | grep -q .; then ng lint; fi",
     "lint:fix": "ng lint --fix",
@@ -65,7 +66,9 @@
     "eslint": "^10.14.0",
     "eslint-config-prettier": "^10.1.8",
     "eslint-plugin-prettier": "^5.5.6",
+    "happy-dom": "^21.0.4",
     "typescript": "~6.0.3",
-    "typescript-eslint": "^8.60.1"
+    "typescript-eslint": "^8.60.1",
+    "vitest": "^5.1.2"
   }
 }

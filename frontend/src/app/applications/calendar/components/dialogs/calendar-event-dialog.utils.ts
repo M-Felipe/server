@@ -1,0 +1,213 @@
+import type { CalendarDayKey, CreateCalendarEventPayload, UpdateCalendarEventPayload } from '../../interfaces/calendar.interface'
+import type { CalendarEventModel } from '../../models/calendar-event.model'
+import {
+  combineDateAndTime,
+  dayKeyOfLocalDate,
+  dayKeyToLocalDate,
+  formatDayLong,
+  formatTime,
+  startOfLocalDay,
+  toAllDayEndIso,
+  toAllDayStartIso
+} from '../../utils/calendar-date.utils'
+import { type CalendarRangeInput, normalizeMeetingUrl, validateCalendarRange } from '../../utils/calendar-validators.utils'
+
+export const CALENDAR_DEFAULT_START_TIME = '09:00'
+export const CALENDAR_DEFAULT_END_TIME = '10:00'
+
+/* Raw value of the event form. Dates come from the datepicker (only the local calendar day matters), times are `HH:mm` */
+export interface CalendarEventFormValue {
+  title: string
+  allDay: boolean
+  startDate: Date | null
+  startTime: string
+  endDate: Date | null
+  endTime: string
+  location: string
+  meetingUrl: string
+  description: string
+}
+
+export interface CalendarEventPeriod {
+  startAt: string
+  endAt: string
+}
+
+const pad = (value: number): string => String(value).padStart(2, '0')
+
+const isValidDate = (value: Date | null | undefined): value is Date => value instanceof Date && !Number.isNaN(value.getTime())
+
+export function toTimeString(date: Date): string {
+  return `${pad(date.getHours())}:${pad(date.getMinutes())}`
+}
+
+/* Empty (or blank) optional text is stored as `null` */
+function normalizeText(value: string | null | undefined): string | null {
+  return (value ?? '').trim() || null
+}
+
+function normalizeDescription(value: string | null | undefined): string | null {
+  // The description is kept as typed (line breaks, indentation); only a blank one is cleared
+  return (value ?? '').trim() ? value : null
+}
+
+/*
+  Initial form value.
+  - edit: all-day dates are read from the inclusive UTC day keys (never from `new Date(event.startAt)`, which is shifted in local time);
+    timed events use the local instants.
+  - create: `day` (month cell clicked) starts at 09:00, otherwise the next full hour.
+*/
+export function buildInitialFormValue(
+  event: CalendarEventModel | null,
+  day: CalendarDayKey | null = null,
+  now: Date = new Date()
+): CalendarEventFormValue {
+  if (event) {
+    const texts = {
+      title: event.title,
+      location: event.location ?? '',
+      meetingUrl: event.meetingUrl ?? '',
+      description: event.description ?? ''
+    }
+    if (event.allDay) {
+      return {
+        ...texts,
+        allDay: true,
+        startDate: dayKeyToLocalDate(event.startDayKey),
+        startTime: CALENDAR_DEFAULT_START_TIME,
+        endDate: dayKeyToLocalDate(event.endDayKey),
+        endTime: CALENDAR_DEFAULT_END_TIME
+      }
+    }
+    return {
+      ...texts,
+      allDay: false,
+      startDate: startOfLocalDay(event.startAt),
+      startTime: toTimeString(event.startAt),
+      endDate: startOfLocalDay(event.endAt),
+      endTime: toTimeString(event.endAt)
+    }
+  }
+
+  const texts = { title: '', location: '', meetingUrl: '', description: '' }
+  if (day) {
+    const date = dayKeyToLocalDate(day)
+    return { ...texts, allDay: false, startDate: date, startTime: CALENDAR_DEFAULT_START_TIME, endDate: date, endTime: CALENDAR_DEFAULT_END_TIME }
+  }
+  const start = new Date(now.getFullYear(), now.getMonth(), now.getDate(), now.getHours() + 1, 0, 0, 0)
+  const end = new Date(start.getFullYear(), start.getMonth(), start.getDate(), start.getHours() + 1, 0, 0, 0)
+  return {
+    ...texts,
+    allDay: false,
+    startDate: startOfLocalDay(start),
+    startTime: toTimeString(start),
+    endDate: startOfLocalDay(end),
+    endTime: toTimeString(end)
+  }
+}
+
+/*
+  A timed period ending at midnight (e.g. the 23:00 default slot) does not cover the day it ends on: the inclusive end day of the
+  all-day version of that period is the previous one. Returns `null` when the end date must be kept.
+*/
+export function allDayEndBeforeMidnight({ startDate, endDate, endTime }: CalendarEventFormValue): Date | null {
+  if (endTime !== '00:00' || !isValidDate(startDate) || !isValidDate(endDate)) return null
+  if (dayKeyOfLocalDate(endDate) <= dayKeyOfLocalDate(startDate)) return null
+  return new Date(endDate.getFullYear(), endDate.getMonth(), endDate.getDate() - 1)
+}
+
+/* The bounds to compare: calendar days for an all-day event, exact local instants otherwise (null when incomplete) */
+export function toRangeInput(value: CalendarEventFormValue): CalendarRangeInput {
+  if (value.allDay) {
+    return {
+      allDay: true,
+      start: isValidDate(value.startDate) ? value.startDate : null,
+      end: isValidDate(value.endDate) ? value.endDate : null
+    }
+  }
+  return {
+    allDay: false,
+    start: isValidDate(value.startDate) ? combineDateAndTime(value.startDate, value.startTime) : null,
+    end: isValidDate(value.endDate) ? combineDateAndTime(value.endDate, value.endTime) : null
+  }
+}
+
+/*
+  The `startAt`/`endAt` to send, or `null` when the period is incomplete or invalid.
+  - all-day: `Date.UTC(y, m, d)` of the INCLUSIVE start and end days (the server stores the exclusive end itself); the same day is valid
+  - timed: local date + time to UTC (`toISOString()`, always `Z`, seconds and milliseconds at 0); the end must be after the start
+*/
+export function resolvePeriod(value: CalendarEventFormValue): CalendarEventPeriod | null {
+  const range = toRangeInput(value)
+  if (!isValidDate(range.start) || !isValidDate(range.end) || validateCalendarRange(range)) return null
+  return value.allDay
+    ? { startAt: toAllDayStartIso(range.start), endAt: toAllDayEndIso(range.end) }
+    : { startAt: range.start.toISOString(), endAt: range.end.toISOString() }
+}
+
+export function buildCreatePayload(value: CalendarEventFormValue): CreateCalendarEventPayload | null {
+  const title = value.title.trim()
+  const period = resolvePeriod(value)
+  if (!title || !period) return null
+  const payload: CreateCalendarEventPayload = { title, ...period, allDay: value.allDay }
+  const location = normalizeText(value.location)
+  const meetingUrl = normalizeMeetingUrl(value.meetingUrl)
+  const description = normalizeDescription(value.description)
+  if (location !== null) payload.location = location
+  if (meetingUrl !== null) payload.meetingUrl = meetingUrl
+  if (description !== null) payload.description = description
+  return payload
+}
+
+const sameDay = (a: Date | null, b: Date | null): boolean =>
+  (isValidDate(a) ? dayKeyOfLocalDate(a) : '') === (isValidDate(b) ? dayKeyOfLocalDate(b) : '')
+
+/* Whether the period fields differ (times only matter while the event is not all-day) */
+function isPeriodChanged(initial: CalendarEventFormValue, current: CalendarEventFormValue): boolean {
+  if (initial.allDay !== current.allDay) return true
+  if (!sameDay(initial.startDate, current.startDate) || !sameDay(initial.endDate, current.endDate)) return true
+  return !current.allDay && (initial.startTime !== current.startTime || initial.endTime !== current.endTime)
+}
+
+/*
+  Partial update (PATCH): only what differs from the initial snapshot. Returns `null` when there is nothing to send (never `{}`)
+  or when the changed period is incomplete or invalid.
+  - emptied optional texts are sent as `null`
+  - the period travels as a pair: `startAt` + `endAt` together, and `allDay` too when it is toggled (the server re-normalizes the stored
+    bounds according to the new `allDay`, so the three keys must describe the same period)
+*/
+export function buildUpdatePayload(initial: CalendarEventFormValue, current: CalendarEventFormValue): UpdateCalendarEventPayload | null {
+  const payload: UpdateCalendarEventPayload = {}
+
+  const title = current.title.trim()
+  if (!title) return null
+  if (title !== initial.title.trim()) payload.title = title
+
+  const location = normalizeText(current.location)
+  if (location !== normalizeText(initial.location)) payload.location = location
+  const meetingUrl = normalizeMeetingUrl(current.meetingUrl)
+  if (meetingUrl !== normalizeMeetingUrl(initial.meetingUrl)) payload.meetingUrl = meetingUrl
+  const description = normalizeDescription(current.description)
+  if (description !== normalizeDescription(initial.description)) payload.description = description
+
+  if (isPeriodChanged(initial, current)) {
+    const period = resolvePeriod(current)
+    if (!period) return null
+    payload.startAt = period.startAt
+    payload.endAt = period.endAt
+    if (initial.allDay !== current.allDay) payload.allDay = current.allDay
+  }
+
+  return Object.keys(payload).length ? payload : null
+}
+
+/* Human readable period of an event (used by the delete confirmation); `locale` is the l10n language, e.g. `pt-BR` */
+export function formatEventPeriod(event: CalendarEventModel, locale: string): string {
+  if (event.allDay) {
+    const first = formatDayLong(dayKeyToLocalDate(event.startDayKey), locale)
+    return event.isMultiDay ? `${first} – ${formatDayLong(dayKeyToLocalDate(event.endDayKey), locale)}` : first
+  }
+  const start = `${formatDayLong(event.startAt, locale)}, ${formatTime(event.startAt, locale)}`
+  if (!event.isMultiDay) return `${start} – ${formatTime(event.endAt, locale)}`
+  return `${start} – ${formatDayLong(event.endAt, locale)}, ${formatTime(event.endAt, locale)}`
+}

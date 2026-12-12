@@ -1,0 +1,206 @@
+<div class="modal-header">
+  <h4 class="modal-title">
+    <svg [lucideIcon]="isEdit ? icons.LucideCalendarCog : icons.LucideCalendarPlus"></svg>
+    <span>{{ form.controls.title.value || event?.title }}</span>
+  </h4>
+  <h4 class="modal-title ms-auto">
+    <span l10nTranslate>{{ isEdit ? 'calendar_edit_event' : 'calendar_new_event' }}</span>
+  </h4>
+  <button (click)="layout.closeDialog()" [attr.aria-label]="'Close' | translate:locale.language" class="btn-close btn-close-white ms-2" type="button"></button>
+</div>
+<div class="modal-body">
+  <form id="calendar-event-form" [formGroup]="form" (ngSubmit)="onSubmit()" autocomplete="off" novalidate>
+    <div class="row g-3">
+      <div class="col-12">
+        <label class="form-label" for="calendar-event-title" l10nTranslate>calendar_title</label>
+        <input id="calendar-event-title"
+               appAutofocus
+               formControlName="title"
+               type="text"
+               class="form-control"
+               required
+               [class.is-invalid]="showError(form.controls.title)"
+               [attr.aria-invalid]="showError(form.controls.title)"
+               [attr.aria-describedby]="showError(form.controls.title) ? 'calendar-event-title-error' : null">
+        @if (showError(form.controls.title)) {
+          <div id="calendar-event-title-error" class="text-danger small mt-1" role="alert">
+            @if (form.controls.title.hasError('maxlength')) {
+              {{ 'calendar_error_max_length' | translate:locale.language:{ max: limits.TITLE_MAX_LENGTH } }}
+            } @else {
+              <span l10nTranslate>calendar_error_required</span>
+            }
+          </div>
+        }
+      </div>
+
+      <div class="col-12">
+        <div class="form-check form-switch">
+          <input id="calendar-event-all-day"
+                 class="form-check-input"
+                 formControlName="allDay"
+                 type="checkbox"
+                 role="switch">
+          <label class="form-check-label" for="calendar-event-all-day" l10nTranslate>calendar_all_day</label>
+        </div>
+      </div>
+
+      <div class="col-12 col-md-6">
+        <fieldset>
+          <legend class="form-label fs-6 float-none w-auto mb-1" l10nTranslate>calendar_start</legend>
+          <div class="row g-2">
+            <div class="col">
+              <label class="visually-hidden" for="calendar-event-start-date" l10nTranslate>Date</label>
+              <input id="calendar-event-start-date"
+                     bsDatepicker
+                     formControlName="startDate"
+                     type="text"
+                     class="form-control"
+                     [bsConfig]="dateConfig"
+                     [class.is-invalid]="showError(form.controls.startDate) || rangeError"
+                     [attr.aria-invalid]="showError(form.controls.startDate) || rangeError"
+                     [attr.aria-describedby]="showError(form.controls.startDate) ? 'calendar-event-start-error' : null">
+            </div>
+            @if (!form.controls.allDay.value) {
+              <div class="col-5">
+                <label class="visually-hidden" for="calendar-event-start-time" l10nTranslate>calendar_time</label>
+                <input id="calendar-event-start-time"
+                       formControlName="startTime"
+                       type="time"
+                       step="60"
+                       class="form-control"
+                       [class.is-invalid]="showError(form.controls.startTime) || rangeError"
+                       [attr.aria-invalid]="showError(form.controls.startTime) || rangeError"
+                       [attr.aria-describedby]="showError(form.controls.startTime) ? 'calendar-event-start-error' : null">
+              </div>
+            }
+          </div>
+          @if (showError(form.controls.startDate) || showError(form.controls.startTime)) {
+            <div id="calendar-event-start-error" class="text-danger small mt-1" role="alert">
+              @if (showError(form.controls.startDate)) {
+                <div l10nTranslate>calendar_error_invalid_date</div>
+              }
+              @if (showError(form.controls.startTime)) {
+                <div l10nTranslate>calendar_error_invalid_time</div>
+              }
+            </div>
+          }
+        </fieldset>
+      </div>
+
+      <div class="col-12 col-md-6">
+        <fieldset>
+          <legend class="form-label fs-6 float-none w-auto mb-1" l10nTranslate>calendar_end</legend>
+          <div class="row g-2">
+            <div class="col">
+              <label class="visually-hidden" for="calendar-event-end-date" l10nTranslate>Date</label>
+              <input id="calendar-event-end-date"
+                     bsDatepicker
+                     formControlName="endDate"
+                     type="text"
+                     class="form-control"
+                     [bsConfig]="dateConfig"
+                     [class.is-invalid]="showError(form.controls.endDate) || rangeError"
+                     [attr.aria-invalid]="showError(form.controls.endDate) || rangeError"
+                     [attr.aria-describedby]="showError(form.controls.endDate) || rangeError ? 'calendar-event-end-error' : null">
+            </div>
+            @if (!form.controls.allDay.value) {
+              <div class="col-5">
+                <label class="visually-hidden" for="calendar-event-end-time" l10nTranslate>calendar_time</label>
+                <input id="calendar-event-end-time"
+                       formControlName="endTime"
+                       type="time"
+                       step="60"
+                       class="form-control"
+                       [class.is-invalid]="showError(form.controls.endTime) || rangeError"
+                       [attr.aria-invalid]="showError(form.controls.endTime) || rangeError"
+                       [attr.aria-describedby]="showError(form.controls.endTime) || rangeError ? 'calendar-event-end-error' : null">
+              </div>
+            }
+          </div>
+          @if (showError(form.controls.endDate) || showError(form.controls.endTime) || rangeError) {
+            <div id="calendar-event-end-error" class="text-danger small mt-1" role="alert">
+              @if (showError(form.controls.endDate)) {
+                <div l10nTranslate>calendar_error_invalid_date</div>
+              }
+              @if (showError(form.controls.endTime)) {
+                <div l10nTranslate>calendar_error_invalid_time</div>
+              }
+              @if (rangeError) {
+                <div l10nTranslate>{{ form.controls.allDay.value ? 'calendar_error_range_all_day' : 'calendar_error_range_timed' }}</div>
+              }
+            </div>
+          }
+        </fieldset>
+      </div>
+
+      <div class="col-12 col-md-6">
+        <label class="form-label" for="calendar-event-location" l10nTranslate>Location</label>
+        <input id="calendar-event-location"
+               formControlName="location"
+               type="text"
+               class="form-control"
+               [class.is-invalid]="showError(form.controls.location)"
+               [attr.aria-invalid]="showError(form.controls.location)"
+               [attr.aria-describedby]="showError(form.controls.location) ? 'calendar-event-location-error' : null">
+        @if (showError(form.controls.location)) {
+          <div id="calendar-event-location-error" class="text-danger small mt-1" role="alert">
+            {{ 'calendar_error_max_length' | translate:locale.language:{ max: limits.LOCATION_MAX_LENGTH } }}
+          </div>
+        }
+      </div>
+
+      <div class="col-12 col-md-6">
+        <label class="form-label" for="calendar-event-meeting-url" l10nTranslate>calendar_meeting_url</label>
+        <input id="calendar-event-meeting-url"
+               formControlName="meetingUrl"
+               type="url"
+               inputmode="url"
+               class="form-control"
+               placeholder="https://"
+               [class.is-invalid]="showError(form.controls.meetingUrl)"
+               [attr.aria-invalid]="showError(form.controls.meetingUrl)"
+               [attr.aria-describedby]="showError(form.controls.meetingUrl) ? 'calendar-event-meeting-url-error' : null">
+        @if (showError(form.controls.meetingUrl)) {
+          <div id="calendar-event-meeting-url-error" class="text-danger small mt-1" role="alert">
+            @if (form.controls.meetingUrl.hasError('maxlength')) {
+              {{ 'calendar_error_max_length' | translate:locale.language:{ max: limits.MEETING_URL_MAX_LENGTH } }}
+            } @else {
+              <span l10nTranslate>calendar_error_url</span>
+            }
+          </div>
+        }
+      </div>
+
+      <div class="col-12">
+        <label class="form-label" for="calendar-event-description" l10nTranslate>Description</label>
+        <textarea id="calendar-event-description"
+                  formControlName="description"
+                  rows="4"
+                  class="form-control"
+                  [class.is-invalid]="showError(form.controls.description)"
+                  [attr.aria-invalid]="showError(form.controls.description)"
+                  [attr.aria-describedby]="showError(form.controls.description) ? 'calendar-event-description-error' : null"></textarea>
+        @if (showError(form.controls.description)) {
+          <div id="calendar-event-description-error" class="text-danger small mt-1" role="alert">
+            {{ 'calendar_error_max_length' | translate:locale.language:{ max: limits.DESCRIPTION_MAX_LENGTH } }}
+          </div>
+        }
+      </div>
+    </div>
+  </form>
+</div>
+<div class="modal-footer">
+  @if (event?.canDelete) {
+    <button (click)="onDelete()" [disabled]="submitting()" class="btn btn-danger" type="button" l10nTranslate>Delete</button>
+  }
+  <button (click)="layout.closeDialog()" class="btn btn-secondary ms-auto" data-dismiss="modal" type="button" l10nTranslate>Cancel</button>
+  <button form="calendar-event-form"
+          [disabled]="!canSubmit()"
+          class="btn btn-primary d-inline-flex align-items-center gap-2"
+          type="submit">
+    @if (submitting()) {
+      <span class="spinner-border spinner-border-sm" aria-hidden="true"></span>
+    }
+    <span l10nTranslate>{{ isEdit ? 'Save' : 'calendar_create_event' }}</span>
+  </button>
+</div>

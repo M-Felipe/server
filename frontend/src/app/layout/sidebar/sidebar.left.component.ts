@@ -11,6 +11,7 @@ import { L10nTranslateDirective } from 'angular-l10n'
 import { filter } from 'rxjs/operators'
 import { APP_NAME } from '../../app.constants'
 import { ADMIN_MENU } from '../../applications/admin/admin.constants'
+import { CALENDAR_MENU } from '../../applications/calendar/calendar.constants'
 import { FAVORITES_PATH } from '../../applications/favorites/favorites.constants'
 import { RECENTS_PATH } from '../../applications/recents/recents.constants'
 import { SEARCH_MENU } from '../../applications/search/search.constants'
@@ -33,7 +34,7 @@ export class SideBarLeftComponent {
   protected readonly store = inject(StoreService)
   protected readonly icons = { LucideChevronLeft, LucideChevronRight, LucideLogOut, LucideVenetianMask }
   protected readonly appName = APP_NAME
-  protected readonly appMenus = signal<AppMenu[]>([SPACES_MENU, SEARCH_MENU, SYNC_MENU, USER_MENU, ADMIN_MENU])
+  protected readonly appMenus = signal<AppMenu[]>([SPACES_MENU, CALENDAR_MENU, SEARCH_MENU, SYNC_MENU, USER_MENU, ADMIN_MENU])
   protected readonly dynamicTitle = signal<string | undefined>(undefined)
   protected readonly navigationSubmenus = signal<AppMenuEntry[]>((this.appMenus()[0].navigationMenu ?? this.appMenus()[0]).submenus ?? [])
   protected readonly showLogoutShortcut = signal(false)
@@ -123,7 +124,7 @@ export class SideBarLeftComponent {
 
   protected showAppShortcut(menu: AppMenu): boolean {
     if (menu.hide) return false
-    return menu !== SEARCH_MENU || this.visibleShortcutCount <= 4
+    return menu !== SEARCH_MENU || this.visibleShortcutCount <= 6
   }
 
   protected showMenuSeparator(menus: AppMenuEntry[] | undefined, separatorIndex: number, separator: AppMenuEntry): boolean {
@@ -220,7 +221,7 @@ export class SideBarLeftComponent {
     const isImpersonated = this.store.userImpersonate()
     this.visibleShortcutCount = this.appMenus().filter((menu) => !menu.hide).length + (isImpersonated ? 1 : 0)
     this.showLogoutShortcut.set(
-      !this.store.isElectronApp() && !isImpersonated && this.appMenus().filter((menu) => this.showAppShortcut(menu)).length <= 3
+      !this.store.isElectronApp() && !isImpersonated && this.appMenus().filter((menu) => this.showAppShortcut(menu)).length <= 4
     )
   }
 

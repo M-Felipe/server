@@ -1,7 +1,7 @@
 import { sql } from 'drizzle-orm'
 import { DrizzleQueryError } from 'drizzle-orm/errors'
 import { migrate } from 'drizzle-orm/mysql2/migrator'
-import { DB_SESSION_INIT_QUERIES, MIGRATIONS_PATH } from '../constants.js'
+import { CALENDAR_MIGRATIONS_PATH, CALENDAR_MIGRATIONS_TABLE, DB_SESSION_INIT_QUERIES, MIGRATIONS_PATH } from '../constants.js'
 import { getDB } from './db.js'
 
 async function applyMigrations(): Promise<void> {
@@ -12,6 +12,8 @@ async function applyMigrations(): Promise<void> {
       await db.execute(sql.raw(query))
     }
     await migrate(db, { migrationsFolder: MIGRATIONS_PATH })
+    // Calendar events use a dedicated migration folder and history table.
+    await migrate(db, { migrationsFolder: CALENDAR_MIGRATIONS_PATH, migrationsTable: CALENDAR_MIGRATIONS_TABLE })
     console.log('Database migrations applied successfully!')
   } finally {
     await db.$client.end()

@@ -1,0 +1,118 @@
+@if (groups().length) {
+  <div class="calendar-list">
+    @for (group of groups(); track group.dayKey) {
+      <section class="calendar-list__day" [class.calendar-list__day--today]="group.isToday">
+        <header class="calendar-list__day-header">
+          @if (group.isToday) {
+            <span class="calendar-badge calendar-badge--today" l10nTranslate>Today</span>
+          }
+          <time class="calendar-list__day-label" [attr.datetime]="group.dayKey">{{ group.label }}</time>
+        </header>
+
+        <div class="calendar-list__events">
+          @for (item of group.items; track item.event.id) {
+            <article
+              class="calendar-event-card"
+              [class.calendar-event-card--interactive]="item.event.canEdit"
+              [class.calendar-event-card--all-day]="item.isAllDayOnDay"
+              (click)="onCardClick(item.event)"
+            >
+              <span class="calendar-event-card__accent" aria-hidden="true"></span>
+
+              <div class="calendar-event-card__time-col">
+                @if (item.isAllDayOnDay) {
+                  <span class="calendar-badge calendar-badge--all-day" l10nTranslate>calendar_all_day</span>
+                } @else {
+                  <span class="calendar-event-card__time">{{ item.timeLabel }}</span>
+                }
+                @if (item.multiDayRangeLabel) {
+                  <span class="calendar-event-card__range">{{ item.multiDayRangeLabel }}</span>
+                }
+              </div>
+
+              <div class="calendar-event-card__body">
+                <h3 class="calendar-event-card__title">{{ item.event.title }}</h3>
+
+                @if (item.event.location || item.event.meetingUrl) {
+                  <div class="calendar-event-card__meta">
+                    @if (item.event.location) {
+                      <span class="calendar-meta-item">
+                        <svg [lucideIcon]="icons.LucideMapPin" aria-hidden="true"></svg>
+                        <span class="text-truncate">{{ item.event.location }}</span>
+                      </span>
+                    }
+                    @if (item.event.meetingUrl) {
+                      <button
+                        type="button"
+                        class="calendar-meeting-link"
+                        (click)="onOpenMeeting($event, item.event.meetingUrl)"
+                      >
+                        <svg [lucideIcon]="icons.LucideVideo" aria-hidden="true"></svg>
+                        <span l10nTranslate>calendar_open_meeting</span>
+                        <svg [lucideIcon]="icons.LucideExternalLink" aria-hidden="true"></svg>
+                      </button>
+                    }
+                  </div>
+                }
+
+                @if (item.event.description) {
+                  <p class="calendar-event-card__description">{{ item.event.description }}</p>
+                }
+              </div>
+
+              @if (item.event.canEdit || item.event.canDelete) {
+                <div class="calendar-event-card__actions">
+                  @if (item.event.canEdit) {
+                    <button
+                      type="button"
+                      class="btn btn-default btn-sm calendar-icon-btn"
+                      [attr.aria-label]="('calendar_edit_event' | translate: locale.language) + ': ' + item.event.title"
+                      [tooltip]="'calendar_edit_event' | translate: locale.language"
+                      (click)="onEdit($event, item.event)"
+                    >
+                      <svg [lucideIcon]="icons.LucidePencil" aria-hidden="true"></svg>
+                    </button>
+                  }
+                  @if (item.event.canDelete) {
+                    <button
+                      type="button"
+                      class="btn btn-default btn-sm calendar-icon-btn calendar-icon-btn--danger"
+                      [attr.aria-label]="('calendar_delete_event' | translate: locale.language) + ': ' + item.event.title"
+                      [tooltip]="'calendar_delete_event' | translate: locale.language"
+                      (click)="onDelete($event, item.event)"
+                    >
+                      <svg [lucideIcon]="icons.LucideTrash2" aria-hidden="true"></svg>
+                    </button>
+                  }
+                </div>
+              }
+            </article>
+          }
+        </div>
+      </section>
+    }
+  </div>
+} @else if (loading()) {
+  <div class="calendar-loading" role="status" aria-live="polite">
+    <span class="spinner-border spinner-border-sm" aria-hidden="true"></span>
+    <span l10nTranslate>calendar_loading</span>
+  </div>
+} @else {
+  <div class="calendar-empty">
+    <span class="calendar-empty__icon" aria-hidden="true">
+      <svg [lucideIcon]="icons.LucideCalendar"></svg>
+    </span>
+    @if (hasActiveFilter()) {
+      <p class="calendar-empty__title" l10nTranslate>calendar_empty_filter</p>
+    } @else {
+      <p class="calendar-empty__title" l10nTranslate>calendar_empty_month</p>
+      <p class="calendar-empty__hint" l10nTranslate>calendar_empty_month_hint</p>
+      @if (canCreate()) {
+        <button type="button" class="btn btn-primary d-inline-flex align-items-center gap-1 mt-1" (click)="createClick.emit()">
+          <svg [lucideIcon]="icons.LucidePlus" aria-hidden="true"></svg>
+          <span l10nTranslate>calendar_new_event</span>
+        </button>
+      }
+    }
+  </div>
+}

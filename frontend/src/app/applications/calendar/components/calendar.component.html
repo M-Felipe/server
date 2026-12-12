@@ -1,0 +1,127 @@
+<div class="app-top-menu app-top-menu-tool-bar calendar-toolbar" [attr.aria-label]="'Actions' | translate: locale.language" role="toolbar">
+  <button
+    (click)="openCreateDialog()"
+    [disabled]="!canCreate()"
+    [attr.aria-label]="'calendar_new_event' | translate: locale.language"
+    [tooltip]="'calendar_new_event' | translate: locale.language"
+    class="btn btn-default app-top-menu-tool-bar__action--quiet app-top-menu-tool-bar__action--breadcrumb-aligned"
+    type="button"
+  >
+    <svg [lucideIcon]="icons.LucidePlus" aria-hidden="true"></svg>
+    <span class="app-top-menu-tool-bar__label" l10nTranslate>calendar_new_event</span>
+  </button>
+
+  <button
+    (click)="state.today()"
+    [attr.aria-label]="'Today' | translate: locale.language"
+    class="btn btn-default calendar-toolbar__today"
+    type="button"
+  >
+    <span l10nTranslate>Today</span>
+  </button>
+
+  <div class="calendar-toolbar__nav" role="group" [attr.aria-label]="'Calendar' | translate: locale.language">
+    <button
+      (click)="state.previous()"
+      [attr.aria-label]="'calendar_previous_month' | translate: locale.language"
+      [tooltip]="'calendar_previous_month' | translate: locale.language"
+      class="btn btn-default app-top-menu-tool-bar__action--icon"
+      type="button"
+    >
+      <svg [lucideIcon]="icons.LucideChevronLeft" aria-hidden="true"></svg>
+    </button>
+    <button
+      (click)="state.next()"
+      [attr.aria-label]="'calendar_next_month' | translate: locale.language"
+      [tooltip]="'calendar_next_month' | translate: locale.language"
+      class="btn btn-default app-top-menu-tool-bar__action--icon"
+      type="button"
+    >
+      <svg [lucideIcon]="icons.LucideChevronRight" aria-hidden="true"></svg>
+    </button>
+  </div>
+
+  <h2 class="calendar-toolbar__period" aria-live="polite">{{ periodTitle() }}</h2>
+
+  <button
+    (click)="state.refresh()"
+    [attr.aria-label]="'Refresh' | translate: locale.language"
+    [tooltip]="'Refresh' | translate: locale.language"
+    class="btn btn-default app-top-menu-tool-bar__action--icon"
+    type="button"
+  >
+    <svg [lucideIcon]="icons.LucideRotateCw" [class]="state.loading() ? 'icon-spin' : ''" aria-hidden="true"></svg>
+  </button>
+
+  <div class="calendar-toolbar__view ms-auto">
+    <div class="view-switch" role="group" [attr.aria-label]="'calendar_view_label' | translate: locale.language">
+      <button
+        type="button"
+        class="view-switch__option"
+        [class.active]="state.viewMode() === viewModes.MONTH"
+        [attr.aria-pressed]="state.viewMode() === viewModes.MONTH"
+        (click)="state.setView(viewModes.MONTH)"
+        l10nTranslate
+      >
+        Month
+      </button>
+      <button
+        type="button"
+        class="view-switch__option"
+        [class.active]="state.viewMode() === viewModes.LIST"
+        [attr.aria-pressed]="state.viewMode() === viewModes.LIST"
+        (click)="state.setView(viewModes.LIST)"
+        l10nTranslate
+      >
+        List
+      </button>
+    </div>
+  </div>
+</div>
+
+<div class="calendar-viewport" appAutoResize [useMaxHeight]="false" [resizeOffset]="85">
+  @if (state.truncated() && !state.error()) {
+    <div class="calendar-banner calendar-banner--warning" role="status">
+      <svg [lucideIcon]="icons.LucideTriangleAlert" aria-hidden="true"></svg>
+      <span>{{ 'calendar_truncated_warning' | translate: locale.language : { max: maxListResults } }}</span>
+    </div>
+  }
+
+  @if (state.error()) {
+    <div class="calendar-banner calendar-banner--error" role="alert">
+      <div class="calendar-banner__content">
+        <svg [lucideIcon]="icons.LucideCircleAlert" aria-hidden="true"></svg>
+        <div class="calendar-banner__text">
+          <div class="calendar-banner__title" l10nTranslate>calendar_error_load</div>
+          <div class="calendar-banner__detail">{{ state.error() }}</div>
+        </div>
+      </div>
+      <button (click)="state.refresh()" class="btn btn-default btn-sm" type="button" l10nTranslate>Retry</button>
+    </div>
+  } @else if (state.loading() && !state.events().length) {
+    <div class="calendar-loading" role="status" aria-live="polite">
+      <span class="spinner-border spinner-border-sm" aria-hidden="true"></span>
+      <span l10nTranslate>calendar_loading</span>
+    </div>
+  } @else if (state.viewMode() === viewModes.MONTH) {
+    <app-calendar-month-view
+      [anchorDate]="state.anchorDate()"
+      [events]="filteredEvents()"
+      [canCreate]="canCreate()"
+      (dayClick)="openCreateDialog($event)"
+      (eventClick)="openEditDialog($event)"
+      (moreClick)="openDayEventsDialog($event)"
+    />
+  } @else {
+    <app-calendar-list-view
+      [anchorDate]="state.anchorDate()"
+      [events]="filteredEvents()"
+      [canCreate]="canCreate()"
+      [hasActiveFilter]="hasActiveFilter()"
+      [loading]="state.loading()"
+      (createClick)="openCreateDialog()"
+      (editClick)="openEditDialog($event)"
+      (deleteClick)="openDeleteDialog($event)"
+    />
+  }
+</div>

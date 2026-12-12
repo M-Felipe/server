@@ -151,6 +151,17 @@ try {
   process.exit(1)
 }
 
+/* Calendar migrations directory */
+const calendarMigrationsDirName = 'migrations-calendar'
+const calendarMigrationsDirectory = path.join(rootDir, 'backend', calendarMigrationsDirName)
+try {
+  await fs.promises.cp(calendarMigrationsDirectory, path.join(releaseConf.server.dst, calendarMigrationsDirName), { recursive: true })
+  console.log(`✅ ${pathRelative(path.join(releaseConf.server.dst, calendarMigrationsDirName))} copied`)
+} catch (e) {
+  console.error(`❌ ${pathRelative(path.join(releaseConf.server.dst, calendarMigrationsDirName))} not copied - ${e}`)
+  process.exit(1)
+}
+
 /* Environment files */
 const environmentDir = 'environment'
 const environmentFiles = ['environment.dist.min.yaml', 'environment.dist.yaml']

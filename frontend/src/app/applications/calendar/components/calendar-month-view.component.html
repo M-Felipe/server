@@ -1,0 +1,85 @@
+<div class="calendar-month" role="grid" [attr.aria-label]="'Calendar' | translate: locale.language">
+  <div class="calendar-month__weekdays" role="row">
+    @for (weekday of weekdayHeaders(); track $index) {
+      <div class="calendar-month__weekday" role="columnheader">
+        <span>{{ weekday }}</span>
+      </div>
+    }
+  </div>
+
+  <div class="calendar-month__body">
+    @for (week of weeks(); track $index; let weekIndex = $index) {
+      <div class="calendar-month__week" role="row">
+        @for (item of week; track item.cell.dayKey; let dayIndex = $index) {
+          @let cellIndex = weekIndex * 7 + dayIndex;
+          <div
+            class="calendar-cell"
+            role="gridcell"
+            [class.calendar-cell--outside]="!item.cell.isCurrentMonth"
+            [class.calendar-cell--today]="item.cell.isToday"
+            [class.calendar-cell--creatable]="canCreate()"
+            [attr.data-day-key]="item.cell.dayKey"
+            [attr.aria-current]="item.cell.isToday ? 'date' : null"
+            [attr.aria-label]="
+              item.allEvents.length
+                ? ((item.allEvents.length === 1 ? 'calendar_one_event_aria' : 'calendar_events_aria')
+                  | translate: locale.language : { count: item.allEvents.length, date: item.ariaLabel })
+                : item.ariaLabel
+            "
+            [attr.tabindex]="activeFocusedDayKey() === item.cell.dayKey ? 0 : -1"
+            (click)="onCellClick(item.cell.dayKey)"
+            (keydown)="onCellKeydown($event, cellIndex, item)"
+          >
+            <div class="calendar-cell__header">
+              <span class="calendar-cell__day-number">{{ item.cell.date.getDate() }}</span>
+            </div>
+
+            <div class="calendar-cell__events">
+              @for (display of item.visibleEvents; track display.event.id) {
+                <button
+                  type="button"
+                  class="calendar-chip"
+                  [class.calendar-chip--all-day]="display.isAllDayOnDay"
+                  [class.calendar-chip--timed]="!display.isAllDayOnDay"
+                  [class.calendar-chip--multi-day]="display.event.isMultiDay"
+                  [class.calendar-chip--continues-before]="display.continuesBefore"
+                  [class.calendar-chip--continues-after]="display.continuesAfter"
+                  [class.calendar-chip--readonly]="!display.event.canEdit"
+                  [attr.title]="display.event.title"
+                  (click)="onChipClick($event, display.event)"
+                >
+                  @if (display.continuesBefore) {
+                    <span class="calendar-chip__arrow" aria-hidden="true">‹</span>
+                  } @else if (!display.isAllDayOnDay) {
+                    <span class="calendar-chip__dot" aria-hidden="true"></span>
+                  }
+                  @if (display.chipTimeLabel && !display.continuesBefore) {
+                    <span class="calendar-chip__time">{{ display.chipTimeLabel }}</span>
+                  }
+                  <span class="calendar-chip__title">{{ display.event.title }}</span>
+                  @if (display.continuesAfter) {
+                    <span class="calendar-chip__arrow calendar-chip__arrow--end" aria-hidden="true">›</span>
+                  }
+                </button>
+              }
+
+              @if (item.hiddenCount > 0) {
+                <button
+                  type="button"
+                  class="calendar-cell__more"
+                  [attr.aria-label]="
+                    (item.hiddenCount === 1 ? 'calendar_one_more_event_aria' : 'calendar_more_events_aria')
+                      | translate: locale.language : { count: item.hiddenCount, date: item.ariaLabel }
+                  "
+                  (click)="onMoreClick($event, item.cell.dayKey)"
+                >
+                  {{ 'calendar_more_events' | translate: locale.language : { count: item.hiddenCount } }}
+                </button>
+              }
+            </div>
+          </div>
+        }
+      </div>
+    }
+  </div>
+</div>

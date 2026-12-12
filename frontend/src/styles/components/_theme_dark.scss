@@ -725,6 +725,35 @@
     $card-shadow: $dark-dialog-tab-card-shadow-color,
     $card-hover-shadow: $dark-dialog-check-card-hover-shadow-color
   );
+  @include calendar-theme(
+    $surface: $dark-surface-bg,
+    $surface-muted: $dark-bg-theme,
+    $surface-outside: rgba($dark-bg-theme, 0.58),
+    $surface-hover: $dark-table-row-hover-bg,
+    $today-cell-bg: rgba($primary, 0.12),
+    $border: $dark-surface-border,
+    $border-subtle: $dark-border-subtle,
+    $border-hover: $dark-dialog-check-card-hover-border-color,
+    $text: $dark-item-hover-color,
+    $muted: $dark-text-muted-color,
+    $outside-text: $dark-text-muted-color,
+    $chip-allday-bg: semantic-dark('primary', bg),
+    $chip-allday-hover-bg: rgba($primary, 0.34),
+    $chip-allday-border: semantic-dark('primary', border),
+    $chip-allday-fg: semantic-dark('primary', fg),
+    $chip-timed-bg: rgba($white, 0.04),
+    $chip-timed-hover-bg: rgba($primary, 0.2),
+    $chip-dot: $dark-text-primary-color,
+    $card-shadow: $dark-dialog-tab-card-shadow-color,
+    $card-hover-shadow: $dark-dialog-check-card-hover-shadow-color,
+    $empty-bg: rgba(lighten($sidebar-dark-apps-menu-title-bg, 4%), 0.8),
+    $error-bg: semantic-dark('danger', bg),
+    $error-border: semantic-dark('danger', border),
+    $error-fg: semantic-dark('danger', fg),
+    $warning-bg: semantic-dark('warning', bg),
+    $warning-border: semantic-dark('warning', border),
+    $warning-fg: semantic-dark('warning', fg)
+  );
   .avatar-img {
     background-color: darken($gray-light, 5%);
   }

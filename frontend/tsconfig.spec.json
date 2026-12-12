@@ -1,0 +1,12 @@
+/* Unit tests (Vitest through `@angular/build:unit-test`). */
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "outDir": "./out-tsc/spec",
+    "types": ["node", "vitest/globals"],
+    "paths": {
+      "@sync-in-server/backend/*": ["../backend/*"]
+    }
+  },
+  "include": ["./src/**/*.spec.ts", "./src/**/*.d.ts"]
+}

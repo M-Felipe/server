@@ -1,0 +1,28 @@
+<div class="modal-header">
+  <h4 class="modal-title">
+    <svg [lucideIcon]="icons.LucideCalendarX"></svg>
+    <span>{{ event.title }}</span>
+  </h4>
+  <h4 class="modal-title ms-auto">
+    <span l10nTranslate>calendar_delete_event</span>
+  </h4>
+  <button (click)="onClose()" [attr.aria-label]="'Close' | translate:locale.language" class="btn-close btn-close-white ms-2" type="button"></button>
+</div>
+<div class="modal-body">
+  <div l10nTranslate>calendar_delete_event_question</div>
+  <div class="text-bold text-break mt-2">{{ event.title }}</div>
+  <div class="text-muted fs-sm">{{ period }}</div>
+  <div class="small mt-2" l10nTranslate>calendar_delete_event_irreversible</div>
+</div>
+<div class="modal-footer">
+  <button (click)="onClose()" class="btn btn-secondary ms-auto" data-dismiss="modal" type="button" l10nTranslate>Cancel</button>
+  <button (click)="onSubmit()"
+          [disabled]="submitted()"
+          class="btn btn-danger d-inline-flex align-items-center gap-2"
+          type="button">
+    @if (submitted()) {
+      <span class="spinner-border spinner-border-sm" aria-hidden="true"></span>
+    }
+    <span l10nTranslate>Delete</span>
+  </button>
+</div>

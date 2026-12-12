@@ -635,6 +635,35 @@
     $card-shadow: $light-dialog-tab-card-shadow-color,
     $card-hover-shadow: $light-dialog-check-card-hover-shadow-color
   );
+  @include calendar-theme(
+    $surface: $white,
+    $surface-muted: $light-surface-bg,
+    $surface-outside: rgba($light-sidebar-mini-bg, 0.58),
+    $surface-hover: $light-table-row-hover-bg,
+    $today-cell-bg: rgba($primary, 0.06),
+    $border: $light-surface-border,
+    $border-subtle: $gray-lighter,
+    $border-hover: $light-dialog-check-card-hover-border-color,
+    $text: $light-item-color,
+    $muted: $light-text-muted-color,
+    $outside-text: $light-text-muted-color,
+    $chip-allday-bg: rgba($primary, 0.13),
+    $chip-allday-hover-bg: rgba($primary, 0.21),
+    $chip-allday-border: rgba($primary, 0.28),
+    $chip-allday-fg: darken($primary, 14%),
+    $chip-timed-bg: rgba($primary, 0.05),
+    $chip-timed-hover-bg: rgba($primary, 0.12),
+    $chip-dot: $primary,
+    $card-shadow: $light-dialog-tab-card-shadow-color,
+    $card-hover-shadow: $light-dialog-check-card-hover-shadow-color,
+    $empty-bg: rgba($light-menu-surface-bg, 0.8),
+    $error-bg: rgba($danger, 0.08),
+    $error-border: rgba($danger, 0.3),
+    $error-fg: darken($danger, 10%),
+    $warning-bg: rgba($warning, 0.12),
+    $warning-border: rgba($warning, 0.35),
+    $warning-fg: darken($warning, 22%)
+  );
   .avatar-img {
     background-color: darken($gray-light, 5%);
   }

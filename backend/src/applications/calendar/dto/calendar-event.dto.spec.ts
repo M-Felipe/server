@@ -1,0 +1,300 @@
+import { createCalendarEventSchema, listCalendarEventsSchema, updateCalendarEventSchema } from './calendar-event.dto.js'
+
+describe('Calendar event DTO schemas', () => {
+  describe('createCalendarEventSchema', () => {
+    const valid = {
+      title: 'Meeting',
+      startAt: '2026-03-10T09:00:00Z',
+      endAt: '2026-03-10T10:00:00Z'
+    }
+
+    const issuePaths = (input: unknown): string[] => {
+      const result = createCalendarEventSchema.safeParse(input)
+      return result.success ? [] : result.error.issues.map((issue) => issue.path.join('.'))
+    }
+
+    it('should accept a minimal valid payload, parse dates and default allDay to false', () => {
+      const result = createCalendarEventSchema.safeParse(valid)
+      expect(result.success).toBe(true)
+      expect(result.data).toEqual({
+        title: 'Meeting',
+        startAt: new Date('2026-03-10T09:00:00Z'),
+        endAt: new Date('2026-03-10T10:00:00Z'),
+        allDay: false
+      })
+      expect(result.data!.startAt).toBeInstanceOf(Date)
+      expect(result.data!.endAt).toBeInstanceOf(Date)
+    })
+
+    it('should accept a full payload with http and https meeting URLs', () => {
+      for (const meetingUrl of ['http://example.com/room', 'https://example.com/room?x=1']) {
+        const result = createCalendarEventSchema.safeParse({
+          ...valid,
+          description: 'details',
+          location: 'Room 1',
+          meetingUrl,
+          allDay: true
+        })
+        expect(result.success).toBe(true)
+        expect(result.data).toMatchObject({ description: 'details', location: 'Room 1', meetingUrl, allDay: true })
+      }
+    })
+
+    it('should accept null description, location and meetingUrl', () => {
+      const result = createCalendarEventSchema.safeParse({ ...valid, description: null, location: null, meetingUrl: null })
+      expect(result.success).toBe(true)
+    })
+
+    it('should convert dates with a timezone offset to the same instant', () => {
+      const result = createCalendarEventSchema.safeParse({
+        ...valid,
+        startAt: '2026-03-10T09:00:00-03:00',
+        endAt: '2026-03-10T17:00:00+02:00'
+      })
+      expect(result.success).toBe(true)
+      expect(result.data!.startAt.toISOString()).toBe('2026-03-10T12:00:00.000Z')
+      expect(result.data!.endAt.toISOString()).toBe('2026-03-10T15:00:00.000Z')
+    })
+
+    it('should reject a missing or empty title', () => {
+      expect(createCalendarEventSchema.safeParse({ ...valid, title: '' }).success).toBe(false)
+      expect(createCalendarEventSchema.safeParse({ startAt: valid.startAt, endAt: valid.endAt }).success).toBe(false)
+    })
+
+    it('should enforce the title length limit (255)', () => {
+      expect(createCalendarEventSchema.safeParse({ ...valid, title: 'a'.repeat(255) }).success).toBe(true)
+      expect(issuePaths({ ...valid, title: 'a'.repeat(256) })).toEqual(['title'])
+    })
+
+    it('should enforce the description length limit (10000)', () => {
+      expect(createCalendarEventSchema.safeParse({ ...valid, description: 'a'.repeat(10_000) }).success).toBe(true)
+      expect(issuePaths({ ...valid, description: 'a'.repeat(10_001) })).toEqual(['description'])
+    })
+
+    it('should enforce the location length limit (255)', () => {
+      expect(createCalendarEventSchema.safeParse({ ...valid, location: 'a'.repeat(255) }).success).toBe(true)
+      expect(issuePaths({ ...valid, location: 'a'.repeat(256) })).toEqual(['location'])
+    })
+
+    it.each(['ftp://example.com/room', 'javascript:alert(1)', '/relative/path', 'example.com/room', 'room', ''])(
+      'should reject the invalid meetingUrl %j',
+      (meetingUrl) => {
+        expect(createCalendarEventSchema.safeParse({ ...valid, meetingUrl }).success).toBe(false)
+      }
+    )
+
+    it.each(['2026-03-10T09:00:00', '2026-03-10', '2026-03-10 09:00:00Z', 'not-a-date', ''])(
+      'should reject startAt without a valid offset: %j',
+      (startAt) => {
+        expect(createCalendarEventSchema.safeParse({ ...valid, startAt }).success).toBe(false)
+      }
+    )
+
+    it.each(['2026-03-10T10:00:00', '2026-03-10', 'not-a-date', ''])('should reject endAt without a valid offset: %j', (endAt) => {
+      expect(createCalendarEventSchema.safeParse({ ...valid, endAt }).success).toBe(false)
+    })
+
+    it('should reject a numeric timestamp', () => {
+      expect(createCalendarEventSchema.safeParse({ ...valid, startAt: Date.now() }).success).toBe(false)
+    })
+
+    it('should reject endAt equal to startAt', () => {
+      expect(issuePaths({ ...valid, endAt: valid.startAt })).toEqual(['endAt'])
+    })
+
+    it('should reject endAt before startAt', () => {
+      expect(issuePaths({ ...valid, startAt: valid.endAt, endAt: valid.startAt })).toEqual(['endAt'])
+    })
+
+    it('should compare instants rather than strings when offsets differ', () => {
+      // 10:00+02:00 (08:00Z) is before 09:00Z
+      expect(issuePaths({ ...valid, startAt: '2026-03-10T09:00:00Z', endAt: '2026-03-10T10:00:00+02:00' })).toEqual(['endAt'])
+    })
+
+    it('should reject a non-boolean allDay', () => {
+      expect(createCalendarEventSchema.safeParse({ ...valid, allDay: 'true' }).success).toBe(false)
+    })
+
+    it('should trim the title and reject a blank one', () => {
+      expect(createCalendarEventSchema.safeParse({ ...valid, title: '  Meeting  ' }).data!.title).toBe('Meeting')
+      expect(createCalendarEventSchema.safeParse({ ...valid, title: '   ' }).success).toBe(false)
+    })
+
+    it('should drop the milliseconds of startAt and endAt (the DB stores datetime(0))', () => {
+      const result = createCalendarEventSchema.safeParse({ ...valid, startAt: '2026-03-10T09:00:00.900Z', endAt: '2026-03-10T10:00:00.100Z' })
+      expect(result.success).toBe(true)
+      expect(result.data!.startAt.toISOString()).toBe('2026-03-10T09:00:00.000Z')
+      expect(result.data!.endAt.toISOString()).toBe('2026-03-10T10:00:00.000Z')
+    })
+
+    it('should reject a timed range that becomes empty once the milliseconds are dropped', () => {
+      expect(issuePaths({ ...valid, startAt: '2026-03-10T09:00:00.100Z', endAt: '2026-03-10T09:00:00.900Z' })).toEqual(['endAt'])
+    })
+
+    describe('allDay range', () => {
+      const allDay = { title: 'Holiday', allDay: true }
+
+      it('should accept the same day for startAt and endAt (a single-day event)', () => {
+        expect(
+          createCalendarEventSchema.safeParse({ ...allDay, startAt: '2026-03-10T00:00:00.000Z', endAt: '2026-03-10T00:00:00.000Z' }).success
+        ).toBe(true)
+      })
+
+      it('should accept different times of the same UTC day', () => {
+        expect(createCalendarEventSchema.safeParse({ ...allDay, startAt: '2026-03-10T15:00:00Z', endAt: '2026-03-10T01:00:00Z' }).success).toBe(true)
+      })
+
+      it('should reject an endAt on a day before the startAt day', () => {
+        expect(issuePaths({ ...allDay, startAt: '2026-03-11T00:00:00Z', endAt: '2026-03-10T23:59:59Z' })).toEqual(['endAt'])
+      })
+
+      it('should still reject the same instant for a timed event', () => {
+        expect(issuePaths({ title: 'Timed', allDay: false, startAt: '2026-03-10T00:00:00Z', endAt: '2026-03-10T00:00:00Z' })).toEqual(['endAt'])
+      })
+
+      it('should not throw on an invalid date when allDay is set (reports the field issue only)', () => {
+        const result = createCalendarEventSchema.safeParse({ ...allDay, startAt: 'not-a-date', endAt: '2026-03-10T00:00:00Z' })
+        expect(result.success).toBe(false)
+        expect(result.error!.issues.map((issue) => issue.path.join('.'))).toEqual(['startAt'])
+      })
+
+      // Contract: the client sends the calendar date as `YYYY-MM-DDT00:00:00.000Z`. An offset is converted to its UTC instant
+      // (it may land on another UTC day), so clients must not use offsets for all-day events.
+      it('should convert an offset to its UTC instant (documents why all-day clients must send UTC midnight)', () => {
+        const result = createCalendarEventSchema.safeParse({ ...allDay, startAt: '2026-03-10T01:00:00+02:00', endAt: '2026-03-10T01:00:00+02:00' })
+        expect(result.success).toBe(true)
+        expect(result.data!.startAt.toISOString()).toBe('2026-03-09T23:00:00.000Z')
+      })
+    })
+  })
+
+  describe('updateCalendarEventSchema', () => {
+    it('should reject an empty payload (PATCH {})', () => {
+      const result = updateCalendarEventSchema.safeParse({})
+      expect(result.success).toBe(false)
+    })
+
+    it('should reject a payload with only unknown fields', () => {
+      expect(updateCalendarEventSchema.safeParse({ ownerId: 1 }).success).toBe(false)
+    })
+
+    it('should trim the title and reject a blank one', () => {
+      expect(updateCalendarEventSchema.safeParse({ title: '  New  ' }).data).toEqual({ title: 'New' })
+      expect(updateCalendarEventSchema.safeParse({ title: '   ' }).success).toBe(false)
+    })
+
+    it('should drop the milliseconds of the dates', () => {
+      const result = updateCalendarEventSchema.safeParse({ startAt: '2026-03-10T09:00:00.900Z', endAt: '2026-03-10T10:00:00.100Z' })
+      expect(result.data).toEqual({ startAt: new Date('2026-03-10T09:00:00.000Z'), endAt: new Date('2026-03-10T10:00:00.000Z') })
+    })
+
+    it('should accept a partial update with only the title', () => {
+      const result = updateCalendarEventSchema.safeParse({ title: 'New title' })
+      expect(result.success).toBe(true)
+      expect(result.data).toEqual({ title: 'New title' })
+    })
+
+    it('should accept only startAt', () => {
+      const result = updateCalendarEventSchema.safeParse({ startAt: '2026-03-10T09:00:00Z' })
+      expect(result.success).toBe(true)
+      expect(result.data).toEqual({ startAt: new Date('2026-03-10T09:00:00Z') })
+    })
+
+    it('should accept only endAt', () => {
+      const result = updateCalendarEventSchema.safeParse({ endAt: '2026-03-10T09:00:00Z' })
+      expect(result.success).toBe(true)
+      expect(result.data).toEqual({ endAt: new Date('2026-03-10T09:00:00Z') })
+    })
+
+    it('should accept both dates when endAt is after startAt', () => {
+      const result = updateCalendarEventSchema.safeParse({ startAt: '2026-03-10T09:00:00Z', endAt: '2026-03-10T10:00:00Z' })
+      expect(result.success).toBe(true)
+    })
+
+    it('should not validate the range (the manager does it after merging with the stored event and normalizing allDay)', () => {
+      // all-day events accept the same day; the final range check (400) belongs to the manager
+      expect(updateCalendarEventSchema.safeParse({ startAt: '2026-03-10T00:00:00Z', endAt: '2026-03-10T00:00:00Z', allDay: true }).success).toBe(true)
+      expect(updateCalendarEventSchema.safeParse({ startAt: '2026-03-10T10:00:00Z', endAt: '2026-03-10T09:00:00Z' }).success).toBe(true)
+    })
+
+    it('should accept nullable description, location and meetingUrl and toggling allDay', () => {
+      const result = updateCalendarEventSchema.safeParse({ description: null, location: null, meetingUrl: null, allDay: false })
+      expect(result.success).toBe(true)
+      expect(result.data).toEqual({ description: null, location: null, meetingUrl: null, allDay: false })
+    })
+
+    it('should reject an empty or too long title', () => {
+      expect(updateCalendarEventSchema.safeParse({ title: '' }).success).toBe(false)
+      expect(updateCalendarEventSchema.safeParse({ title: 'a'.repeat(256) }).success).toBe(false)
+    })
+
+    it('should reject too long description and location', () => {
+      expect(updateCalendarEventSchema.safeParse({ description: 'a'.repeat(10_001) }).success).toBe(false)
+      expect(updateCalendarEventSchema.safeParse({ location: 'a'.repeat(256) }).success).toBe(false)
+    })
+
+    it('should reject invalid meetingUrl values', () => {
+      expect(updateCalendarEventSchema.safeParse({ meetingUrl: 'ftp://example.com' }).success).toBe(false)
+      expect(updateCalendarEventSchema.safeParse({ meetingUrl: '/relative' }).success).toBe(false)
+      expect(updateCalendarEventSchema.safeParse({ meetingUrl: 'https://example.com/room' }).success).toBe(true)
+    })
+
+    it('should reject dates without offset', () => {
+      expect(updateCalendarEventSchema.safeParse({ startAt: '2026-03-10T09:00:00' }).success).toBe(false)
+      expect(updateCalendarEventSchema.safeParse({ endAt: '2026-03-10T09:00:00' }).success).toBe(false)
+    })
+  })
+
+  describe('listCalendarEventsSchema', () => {
+    const from = '2026-03-01T00:00:00Z'
+
+    it('should accept a valid window and parse dates', () => {
+      const result = listCalendarEventsSchema.safeParse({ from, to: '2026-04-01T00:00:00Z' })
+      expect(result.success).toBe(true)
+      expect(result.data).toEqual({ from: new Date(from), to: new Date('2026-04-01T00:00:00Z') })
+    })
+
+    it('should keep the exact instants of the window (no millisecond truncation)', () => {
+      const result = listCalendarEventsSchema.safeParse({ from: '2026-03-01T00:00:00.100Z', to: '2026-03-01T00:00:00.900Z' })
+      expect(result.success).toBe(true)
+      expect(result.data!.from.getTime()).toBe(new Date('2026-03-01T00:00:00.100Z').getTime())
+      expect(result.data!.to.getTime()).toBe(new Date('2026-03-01T00:00:00.900Z').getTime())
+    })
+
+    it('should accept dates with offsets', () => {
+      expect(listCalendarEventsSchema.safeParse({ from: '2026-03-01T00:00:00-03:00', to: '2026-03-08T00:00:00+01:00' }).success).toBe(true)
+    })
+
+    it('should accept a window of exactly 180 days', () => {
+      const to = new Date(new Date(from).getTime() + 180 * 24 * 60 * 60 * 1000).toISOString()
+      expect(listCalendarEventsSchema.safeParse({ from, to }).success).toBe(true)
+    })
+
+    it('should reject a window larger than 180 days', () => {
+      const to = new Date(new Date(from).getTime() + 180 * 24 * 60 * 60 * 1000 + 1).toISOString()
+      const result = listCalendarEventsSchema.safeParse({ from, to })
+      expect(result.success).toBe(false)
+      expect(result.error!.issues[0].message).toContain('180')
+    })
+
+    it('should reject to equal to from', () => {
+      expect(listCalendarEventsSchema.safeParse({ from, to: from }).success).toBe(false)
+    })
+
+    it('should reject to before from', () => {
+      const result = listCalendarEventsSchema.safeParse({ from: '2026-03-10T00:00:00Z', to: '2026-03-01T00:00:00Z' })
+      expect(result.success).toBe(false)
+      expect(result.error!.issues.map((i) => i.path.join('.'))).toEqual(['to'])
+    })
+
+    it('should reject dates without offset', () => {
+      expect(listCalendarEventsSchema.safeParse({ from: '2026-03-01T00:00:00', to: '2026-03-08T00:00:00Z' }).success).toBe(false)
+      expect(listCalendarEventsSchema.safeParse({ from, to: '2026-03-08T00:00:00' }).success).toBe(false)
+    })
+
+    it('should reject missing from or to', () => {
+      expect(listCalendarEventsSchema.safeParse({ from }).success).toBe(false)
+      expect(listCalendarEventsSchema.safeParse({ to: '2026-03-08T00:00:00Z' }).success).toBe(false)
+    })
+  })
+})

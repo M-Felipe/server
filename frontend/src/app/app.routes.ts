@@ -1,6 +1,7 @@
 import { Routes } from '@angular/router'
 import { APP_PATH } from './app.constants'
 import { adminRoutes } from './applications/admin/admin.routes'
+import { calendarRoutes } from './applications/calendar/calendar.routes'
 import { favoritesRoutes } from './applications/favorites/favorites.routes'
 import { homeRoutes } from './applications/home/home.routes'
 import { linksRoutes } from './applications/links/links.routes'
@@ -18,7 +19,17 @@ export const routes: Routes = [
     path: APP_PATH.BASE,
     component: LayoutComponent,
     canActivate: [authGuard],
-    children: [...homeRoutes, ...recentsRoutes, ...favoritesRoutes, ...searchRoutes, ...spacesRoutes, ...userRoutes, ...syncRoutes, ...adminRoutes]
+    children: [
+      ...homeRoutes,
+      ...recentsRoutes,
+      ...favoritesRoutes,
+      ...searchRoutes,
+      ...spacesRoutes,
+      ...calendarRoutes,
+      ...userRoutes,
+      ...syncRoutes,
+      ...adminRoutes
+    ]
   },
   ...authRoutes,
   ...linksRoutes,

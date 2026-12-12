@@ -20,6 +20,9 @@ export const DB_SESSION_INIT_QUERIES = [
   `SET SESSION default_storage_engine = 'InnoDB'`
 ] as const
 export const MIGRATIONS_PATH = path.relative(process.cwd(), path.join(moduleDir, '../../../migrations'))
+// Calendar events keep their own migration history so the official migrations folder stays untouched.
+export const CALENDAR_MIGRATIONS_PATH = path.relative(process.cwd(), path.join(moduleDir, '../../../migrations-calendar'))
+export const CALENDAR_MIGRATIONS_TABLE = '__drizzle_migrations_calendar'
 
 export function getSchemaPath(): string {
   // Look for schema.ts (dev) or schema.js (production), throw if none is found

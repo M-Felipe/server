@@ -1,0 +1,93 @@
+<div class="modal-header">
+  <h4 class="modal-title">
+    <svg [lucideIcon]="icons.LucideCalendar" aria-hidden="true"></svg>
+    <span class="calendar-day-dialog__title">{{ formattedDay() }}</span>
+  </h4>
+  <button (click)="onClose()" [attr.aria-label]="'Close' | translate: locale.language" class="btn-close btn-close-white ms-auto" type="button"></button>
+</div>
+<div class="modal-body">
+  @if (dayEvents().length) {
+    <div class="calendar-day-dialog__list" role="list">
+      @for (item of dayEvents(); track item.event.id) {
+        <div
+          class="calendar-day-dialog__item"
+          [class.calendar-day-dialog__item--interactive]="item.event.canEdit"
+          [class.calendar-day-dialog__item--all-day]="item.isAllDayOnDay"
+          role="listitem"
+          (click)="onSelectEvent(item.event)"
+        >
+          <span class="calendar-day-dialog__accent" aria-hidden="true"></span>
+          <div class="calendar-day-dialog__main">
+            <div class="calendar-day-dialog__time-row">
+              @if (item.isAllDayOnDay) {
+                <span class="calendar-badge calendar-badge--all-day" l10nTranslate>calendar_all_day</span>
+              } @else {
+                <span class="calendar-day-dialog__time">{{ item.timeLabel }}</span>
+              }
+              @if (item.multiDayRangeLabel) {
+                <span class="calendar-day-dialog__range">{{ item.multiDayRangeLabel }}</span>
+              }
+            </div>
+            <div class="calendar-day-dialog__event-title">{{ item.event.title }}</div>
+            @if (item.event.location || item.event.meetingUrl) {
+              <div class="calendar-day-dialog__meta">
+                @if (item.event.location) {
+                  <span class="calendar-meta-item">
+                    <svg [lucideIcon]="icons.LucideMapPin" aria-hidden="true"></svg>
+                    <span class="text-truncate">{{ item.event.location }}</span>
+                  </span>
+                }
+                @if (item.event.meetingUrl) {
+                  <button
+                    type="button"
+                    class="calendar-meeting-link"
+                    (click)="onOpenMeeting($event, item.event.meetingUrl)"
+                  >
+                    <svg [lucideIcon]="icons.LucideVideo" aria-hidden="true"></svg>
+                    <span l10nTranslate>calendar_open_meeting</span>
+                    <svg [lucideIcon]="icons.LucideExternalLink" aria-hidden="true"></svg>
+                  </button>
+                }
+              </div>
+            }
+          </div>
+          @if (item.event.canEdit || item.event.canDelete) {
+            <div class="calendar-day-dialog__actions">
+              @if (item.event.canEdit) {
+                <button
+                  type="button"
+                  class="btn btn-default btn-sm calendar-icon-btn"
+                  [attr.aria-label]="('calendar_edit_event' | translate: locale.language) + ': ' + item.event.title"
+                  (click)="onEdit($event, item.event)"
+                >
+                  <svg [lucideIcon]="icons.LucidePencil" aria-hidden="true"></svg>
+                </button>
+              }
+              @if (item.event.canDelete) {
+                <button
+                  type="button"
+                  class="btn btn-default btn-sm calendar-icon-btn calendar-icon-btn--danger"
+                  [attr.aria-label]="('calendar_delete_event' | translate: locale.language) + ': ' + item.event.title"
+                  (click)="onDelete($event, item.event)"
+                >
+                  <svg [lucideIcon]="icons.LucideTrash2" aria-hidden="true"></svg>
+                </button>
+              }
+            </div>
+          }
+        </div>
+      }
+    </div>
+  } @else {
+    <div class="calendar-day-dialog__empty" l10nTranslate>{{ hasActiveFilter() ? 'calendar_empty_filter' : 'calendar_empty_day' }}</div>
+  }
+</div>
+<div class="modal-footer">
+  <button (click)="onClose()" class="btn btn-secondary ms-auto" type="button" l10nTranslate>Close</button>
+  @if (canCreate) {
+    <button (click)="onCreate()" class="btn btn-primary d-inline-flex align-items-center gap-1" type="button">
+      <svg [lucideIcon]="icons.LucidePlus" aria-hidden="true"></svg>
+      <span l10nTranslate>calendar_new_event</span>
+    </button>
+  }
+</div>

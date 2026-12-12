@@ -11,7 +11,7 @@ import { isRetryableConnectionError } from '../utils.js'
 import { DB_CONNECTION_PROBE_TIMEOUT, DB_SESSION_INIT_QUERIES, DB_TOKEN_PROVIDER } from './constants.js'
 import { DatabaseLogger } from './database.logger.js'
 import type { DBSchema } from './interfaces/database.interface.js'
-import * as schema from './schema.js'
+import * as schema from './schema.runtime.js'
 
 @Global()
 @Module({

@@ -1,0 +1,102 @@
+name: Publish Docker image (GHCR)
+
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  workflow_dispatch:
+
+# Cancel older builds of the same ref; only the latest push matters.
+concurrency:
+  group: ghcr-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  REGISTRY: ghcr.io
+  # GHCR requires a lowercase image name.
+  IMAGE_NAME: ghcr.io/m-felipe/server
+
+jobs:
+  # Gate: never publish an image built from a ref whose unit tests fail.
+  # Mirrors the "Lint and unit tests" job of test.yml (same runner/Node/cache and
+  # environment bootstrap) but skips lint, which test.yml already runs on push/PR.
+  test:
+    name: Unit tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v7
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: 'npm'
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Copy environment file
+        run: |
+          cp environment/environment.dist.yaml environment/environment.yaml
+          sed -i "s|dataPath: /home/|dataPath: /tmp/|" environment/environment.yaml
+
+      - name: Run backend unit tests
+        run: npm -w backend test
+
+      - name: Run frontend unit tests
+        run: npm -w frontend test
+
+  docker:
+    name: Build and push image
+    needs: test
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    permissions:
+      contents: read
+      packages: write
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v7
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v4
+
+      - name: Log in to GHCR
+        uses: docker/login-action@v4
+        with:
+          registry: ${{ env.REGISTRY }}
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Extract image metadata
+        id: meta
+        uses: docker/metadata-action@v6
+        with:
+          images: ${{ env.IMAGE_NAME }}
+          tags: |
+            type=ref,event=branch
+            type=sha,format=short
+            type=semver,pattern={{version}}
+            type=semver,pattern={{major}}.{{minor}}
+            type=raw,value=latest,enable={{is_default_branch}}
+
+      - name: Build and push
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          push: true
+          # linux/amd64 only: the target VPS (Coolify) is amd64, and skipping
+          # QEMU arm64 emulation keeps the build fast.
+          platforms: linux/amd64
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          # GitHub Actions cache reuses npm/build layers between runs;
+          # mode=max also caches intermediate stages of the multi-stage build.
+          cache-from: type=gha
+          cache-to: type=gha,mode=max

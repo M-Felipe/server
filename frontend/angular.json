@@ -103,6 +103,16 @@
             "buildTarget": "frontend:build"
           }
         },
+        "test": {
+          "builder": "@angular/build:unit-test",
+          "options": {
+            "tsConfig": "tsconfig.spec.json",
+            "runner": "vitest",
+            "buildTarget": "frontend:build:development",
+            "include": ["src/**/*.spec.ts"],
+            "watch": false
+          }
+        },
         "lint": {
           "builder": "@angular-eslint/builder:lint",
           "options": {
