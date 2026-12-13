@@ -23,8 +23,8 @@
   <div class="calendar-toolbar__nav" role="group" [attr.aria-label]="'Calendar' | translate: locale.language">
     <button
       (click)="state.previous()"
-      [attr.aria-label]="'calendar_previous_month' | translate: locale.language"
-      [tooltip]="'calendar_previous_month' | translate: locale.language"
+      [attr.aria-label]="previousNavKey() | translate: locale.language"
+      [tooltip]="previousNavKey() | translate: locale.language"
       class="btn btn-default app-top-menu-tool-bar__action--icon"
       type="button"
     >
@@ -32,8 +32,8 @@
     </button>
     <button
       (click)="state.next()"
-      [attr.aria-label]="'calendar_next_month' | translate: locale.language"
-      [tooltip]="'calendar_next_month' | translate: locale.language"
+      [attr.aria-label]="nextNavKey() | translate: locale.language"
+      [tooltip]="nextNavKey() | translate: locale.language"
       class="btn btn-default app-top-menu-tool-bar__action--icon"
       type="button"
     >
@@ -64,6 +64,16 @@
         l10nTranslate
       >
         Month
+      </button>
+      <button
+        type="button"
+        class="view-switch__option"
+        [class.active]="state.viewMode() === viewModes.WEEK"
+        [attr.aria-pressed]="state.viewMode() === viewModes.WEEK"
+        (click)="state.setView(viewModes.WEEK)"
+        l10nTranslate
+      >
+        Week
       </button>
       <button
         type="button"
@@ -109,6 +119,15 @@
       [events]="filteredEvents()"
       [canCreate]="canCreate()"
       (dayClick)="openCreateDialog($event)"
+      (eventClick)="openEditDialog($event)"
+      (moreClick)="openDayEventsDialog($event)"
+    />
+  } @else if (state.viewMode() === viewModes.WEEK) {
+    <app-calendar-week-view
+      [anchorDate]="state.anchorDate()"
+      [events]="filteredEvents()"
+      [canCreate]="canCreate()"
+      (slotClick)="openSlotCreateDialog($event)"
       (eventClick)="openEditDialog($event)"
       (moreClick)="openDayEventsDialog($event)"
     />

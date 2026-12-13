@@ -57,6 +57,22 @@ export function getMonthGrid(anchorDate: Date, today: Date = new Date()): Calend
   return cells
 }
 
+/* 7 days starting on Sunday, covering the week of `anchorDate` */
+export function getWeekDays(anchorDate: Date, today: Date = new Date()): CalendarGridCell[] {
+  const { start } = getVisibleRange('week', anchorDate)
+  const cells: CalendarGridCell[] = []
+  for (let i = 0; i < CALENDAR_DAYS_PER_WEEK; i++) {
+    const date = addLocalDays(start, i)
+    cells.push({
+      date,
+      dayKey: dayKeyOfLocalDate(date),
+      isCurrentMonth: true,
+      isToday: isSameLocalDay(date, today)
+    })
+  }
+  return cells
+}
+
 /* Visible range [start, end[ in local time */
 export function getVisibleRange(view: CalendarRangeView, anchorDate: Date): CalendarRange {
   switch (view) {
@@ -106,18 +122,32 @@ export function capitalizeFirst(text: string, locale?: string): string {
   return text.charAt(0).toLocaleUpperCase(locale) + text.slice(1)
 }
 
-export function formatMonthYear(date: Date, locale: string): string {
+export function formatMonthYear(date: Date, locale?: string): string {
   return new Intl.DateTimeFormat(locale, { month: 'long', year: 'numeric' }).format(date)
 }
 
-export function formatWeekdayShort(date: Date, locale: string): string {
+export function formatWeekRange(anchorDate: Date, locale?: string): string {
+  const { start } = getVisibleRange('week', anchorDate)
+  const lastDay = addLocalDays(start, CALENDAR_DAYS_PER_WEEK - 1)
+  return new Intl.DateTimeFormat(locale, { day: 'numeric', month: 'long', year: 'numeric' }).formatRange(start, lastDay)
+}
+
+export function formatWeekdayShort(date: Date, locale?: string): string {
   return new Intl.DateTimeFormat(locale, { weekday: 'short' }).format(date)
 }
 
-export function formatDayLong(date: Date, locale: string): string {
+export function formatDayLong(date: Date, locale?: string): string {
   return new Intl.DateTimeFormat(locale, { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }).format(date)
 }
 
-export function formatTime(date: Date, locale: string): string {
+export function formatTime(date: Date, locale?: string): string {
   return new Intl.DateTimeFormat(locale, { hour: '2-digit', minute: '2-digit' }).format(date)
+}
+
+export function formatHourLabel(hour: number, locale?: string): string {
+  return new Intl.DateTimeFormat(locale, { hour: '2-digit', minute: '2-digit' }).format(new Date(2000, 0, 1, hour, 0, 0, 0))
+}
+
+export function hourToTimeKey(hour: number): string {
+  return `${pad(hour)}:00`
 }

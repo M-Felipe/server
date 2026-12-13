@@ -67,6 +67,11 @@
   "calendar_error_url": "Enter a valid http:// or https:// link",
   "calendar_error_range_timed": "The end must be after the start",
   "calendar_error_range_all_day": "The end date cannot be before the start date",
+  "calendar_availability": "Availability",
+  "calendar_busy": "Busy",
+  "calendar_free": "Free",
+  "calendar_conflict_title": "This time overlaps other events",
+  "calendar_save_anyway": "Save anyway",
   "calendar_personal": "Personal calendar",
   "calendar_view_label": "Calendar view",
   "calendar_previous_month": "Previous month",
@@ -98,5 +103,8 @@
   "Save": "Save",
   "Today": "Today",
   "calendar_one_event_aria": "{{ count }} event on {{ date }}",
-  "calendar_events_aria": "{{ count }} events on {{ date }}"
+  "calendar_events_aria": "{{ count }} events on {{ date }}",
+  "Week": "Week",
+  "calendar_previous_week": "Previous week",
+  "calendar_next_week": "Next week"
 }

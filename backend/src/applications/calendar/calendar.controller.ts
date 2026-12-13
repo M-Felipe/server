@@ -9,6 +9,8 @@ import { UserRolesGuard } from '../users/guards/roles.guard.js'
 import type { UserModel } from '../users/models/user.model.js'
 import { CALENDAR_ROUTE } from './constants/routes.js'
 import {
+  type CalendarConflictsDto,
+  calendarConflictsSchema,
   type CreateCalendarEventDto,
   createCalendarEventSchema,
   type ListCalendarEventsDto,
@@ -16,7 +18,7 @@ import {
   type UpdateCalendarEventDto,
   updateCalendarEventSchema
 } from './dto/calendar-event.dto.js'
-import type { CalendarEventProps, CalendarSource } from './interfaces/calendar-event-props.interface.js'
+import type { CalendarConflicts, CalendarEventProps, CalendarSource } from './interfaces/calendar-event-props.interface.js'
 import { CalendarManager } from './services/calendar-manager.service.js'
 
 @Controller(CALENDAR_ROUTE.BASE)
@@ -44,6 +46,15 @@ export class CalendarController {
   @Post(CALENDAR_ROUTE.EVENTS)
   create(@GetUser() user: UserModel, @Body({ schema: createCalendarEventSchema }) createDto: CreateCalendarEventDto): Promise<CalendarEventProps> {
     return this.calendarManager.create(user, createDto)
+  }
+
+  @Post(`${CALENDAR_ROUTE.EVENTS}/${CALENDAR_ROUTE.CONFLICTS}`)
+  @HttpCode(HttpStatus.OK)
+  getConflicts(
+    @GetUser() user: UserModel,
+    @Body({ schema: calendarConflictsSchema }) conflictsDto: CalendarConflictsDto
+  ): Promise<CalendarConflicts> {
+    return this.calendarManager.getConflicts(user, conflictsDto)
   }
 
   @Patch(`${CALENDAR_ROUTE.EVENTS}/:id`)

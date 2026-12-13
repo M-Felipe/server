@@ -1,4 +1,11 @@
-import type { CalendarDayKey, CreateCalendarEventPayload, UpdateCalendarEventPayload } from '../../interfaces/calendar.interface'
+import { CALENDAR_BUSY_STATUS } from '../../calendar.constants'
+import type {
+  CalendarBusyStatus,
+  CalendarDayKey,
+  ConflictCheckPayload,
+  CreateCalendarEventPayload,
+  UpdateCalendarEventPayload
+} from '../../interfaces/calendar.interface'
 import type { CalendarEventModel } from '../../models/calendar-event.model'
 import {
   combineDateAndTime,
@@ -19,6 +26,7 @@ export const CALENDAR_DEFAULT_END_TIME = '10:00'
 export interface CalendarEventFormValue {
   title: string
   allDay: boolean
+  busyStatus: CalendarBusyStatus
   startDate: Date | null
   startTime: string
   endDate: Date | null
@@ -41,6 +49,11 @@ export function toTimeString(date: Date): string {
   return `${pad(date.getHours())}:${pad(date.getMinutes())}`
 }
 
+/* Same default as the server: an all-day event does not block the day */
+export function defaultBusyStatus(allDay: boolean): CalendarBusyStatus {
+  return allDay ? CALENDAR_BUSY_STATUS.FREE : CALENDAR_BUSY_STATUS.BUSY
+}
+
 /* Empty (or blank) optional text is stored as `null` */
 function normalizeText(value: string | null | undefined): string | null {
   return (value ?? '').trim() || null
@@ -60,14 +73,17 @@ function normalizeDescription(value: string | null | undefined): string | null {
 export function buildInitialFormValue(
   event: CalendarEventModel | null,
   day: CalendarDayKey | null = null,
-  now: Date = new Date()
+  now: Date = new Date(),
+  time: string | null = null,
+  allDay = false
 ): CalendarEventFormValue {
   if (event) {
     const texts = {
       title: event.title,
       location: event.location ?? '',
       meetingUrl: event.meetingUrl ?? '',
-      description: event.description ?? ''
+      description: event.description ?? '',
+      busyStatus: event.busyStatus
     }
     if (event.allDay) {
       return {
@@ -89,9 +105,41 @@ export function buildInitialFormValue(
     }
   }
 
-  const texts = { title: '', location: '', meetingUrl: '', description: '' }
+  const texts = { title: '', location: '', meetingUrl: '', description: '', busyStatus: defaultBusyStatus(false) }
   if (day) {
     const date = dayKeyToLocalDate(day)
+    if (allDay) {
+      // The times stay hidden; they are the ones offered if the switch is turned off
+      return {
+        ...texts,
+        allDay: true,
+        busyStatus: defaultBusyStatus(true),
+        startDate: date,
+        startTime: CALENDAR_DEFAULT_START_TIME,
+        endDate: date,
+        endTime: CALENDAR_DEFAULT_END_TIME
+      }
+    }
+    const customStart = time ? combineDateAndTime(date, time) : null
+    if (customStart) {
+      const customEnd = new Date(
+        customStart.getFullYear(),
+        customStart.getMonth(),
+        customStart.getDate(),
+        customStart.getHours() + 1,
+        customStart.getMinutes(),
+        0,
+        0
+      )
+      return {
+        ...texts,
+        allDay: false,
+        startDate: startOfLocalDay(customStart),
+        startTime: toTimeString(customStart),
+        endDate: startOfLocalDay(customEnd),
+        endTime: toTimeString(customEnd)
+      }
+    }
     return { ...texts, allDay: false, startDate: date, startTime: CALENDAR_DEFAULT_START_TIME, endDate: date, endTime: CALENDAR_DEFAULT_END_TIME }
   }
   const start = new Date(now.getFullYear(), now.getMonth(), now.getDate(), now.getHours() + 1, 0, 0, 0)
@@ -149,7 +197,7 @@ export function buildCreatePayload(value: CalendarEventFormValue): CreateCalenda
   const title = value.title.trim()
   const period = resolvePeriod(value)
   if (!title || !period) return null
-  const payload: CreateCalendarEventPayload = { title, ...period, allDay: value.allDay }
+  const payload: CreateCalendarEventPayload = { title, ...period, allDay: value.allDay, busyStatus: value.busyStatus }
   const location = normalizeText(value.location)
   const meetingUrl = normalizeMeetingUrl(value.meetingUrl)
   const description = normalizeDescription(value.description)
@@ -169,12 +217,37 @@ function isPeriodChanged(initial: CalendarEventFormValue, current: CalendarEvent
   return !current.allDay && (initial.startTime !== current.startTime || initial.endTime !== current.endTime)
 }
 
+/* Whether the occupied slot differs: its period or its availability */
+export function isSlotChanged(initial: CalendarEventFormValue, current: CalendarEventFormValue): boolean {
+  return initial.busyStatus !== current.busyStatus || isPeriodChanged(initial, current)
+}
+
+/* Only a busy slot can conflict; an edition that keeps the slot is not checked (an accepted overlap stays editable) */
+export function needsConflictCheck(initial: CalendarEventFormValue, current: CalendarEventFormValue, isEdit: boolean): boolean {
+  return current.busyStatus === CALENDAR_BUSY_STATUS.BUSY && (!isEdit || isSlotChanged(initial, current))
+}
+
+/* Body of the conflicts check, or `null` when the period is incomplete or invalid */
+export function buildConflictCheckPayload(value: CalendarEventFormValue, excludeEventId?: number): ConflictCheckPayload | null {
+  const period = resolvePeriod(value)
+  if (!period) return null
+  const payload: ConflictCheckPayload = { ...period, allDay: value.allDay, busyStatus: value.busyStatus }
+  if (excludeEventId !== undefined) payload.excludeEventId = excludeEventId
+  return payload
+}
+
+/* The user saw the conflicts and saves anyway */
+export function withConflictOverride<T extends UpdateCalendarEventPayload>(payload: T, confirmed: boolean): T {
+  return confirmed ? { ...payload, ignoreConflicts: true } : payload
+}
+
 /*
   Partial update (PATCH): only what differs from the initial snapshot. Returns `null` when there is nothing to send (never `{}`)
   or when the changed period is incomplete or invalid.
   - emptied optional texts are sent as `null`
   - the period travels as a pair: `startAt` + `endAt` together, and `allDay` too when it is toggled (the server re-normalizes the stored
     bounds according to the new `allDay`, so the three keys must describe the same period)
+  - `busyStatus` is sent when it changes, and with every `allDay` toggle: the server would otherwise apply the default of the new mode
 */
 export function buildUpdatePayload(initial: CalendarEventFormValue, current: CalendarEventFormValue): UpdateCalendarEventPayload | null {
   const payload: UpdateCalendarEventPayload = {}
@@ -197,12 +270,16 @@ export function buildUpdatePayload(initial: CalendarEventFormValue, current: Cal
     payload.endAt = period.endAt
     if (initial.allDay !== current.allDay) payload.allDay = current.allDay
   }
+  if (initial.busyStatus !== current.busyStatus || initial.allDay !== current.allDay) payload.busyStatus = current.busyStatus
 
   return Object.keys(payload).length ? payload : null
 }
 
 /* Human readable period of an event (used by the delete confirmation); `locale` is the l10n language, e.g. `pt-BR` */
-export function formatEventPeriod(event: CalendarEventModel, locale: string): string {
+export function formatEventPeriod(
+  event: Pick<CalendarEventModel, 'allDay' | 'startAt' | 'endAt' | 'startDayKey' | 'endDayKey' | 'isMultiDay'>,
+  locale: string
+): string {
   if (event.allDay) {
     const first = formatDayLong(dayKeyToLocalDate(event.startDayKey), locale)
     return event.isMultiDay ? `${first} – ${formatDayLong(dayKeyToLocalDate(event.endDayKey), locale)}` : first

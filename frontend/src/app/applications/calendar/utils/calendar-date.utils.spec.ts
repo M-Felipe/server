@@ -10,12 +10,16 @@ import {
   dayKeyOfUtcDate,
   dayKeyToLocalDate,
   formatDayLong,
+  formatHourLabel,
   formatMonthYear,
   formatTime,
   formatWeekdayShort,
+  formatWeekRange,
   getFetchRange,
   getMonthGrid,
   getVisibleRange,
+  getWeekDays,
+  hourToTimeKey,
   startOfLocalDay,
   toAllDayEndIso,
   toAllDayStartIso
@@ -108,6 +112,14 @@ describe('calendar date utils', () => {
       const grid = getMonthGrid(new Date(2026, 6, 1), new Date(2026, 6, 14, 18, 30))
       expect(grid.filter((c) => c.isToday).map((c) => c.dayKey)).toEqual(['2026-07-14'])
       expect(getMonthGrid(new Date(2026, 6, 1), new Date(2030, 0, 1)).some((c) => c.isToday)).toBe(false)
+    })
+    it('should build 7 consecutive week days starting on Sunday and mark today', () => {
+      const days = getWeekDays(new Date(2026, 11, 9, 15, 0), new Date(2026, 11, 12, 10, 0))
+      expect(days).toHaveLength(7)
+      expect(days[0].date.getDay()).toBe(0)
+      expect(days.map((d) => d.dayKey)).toEqual(['2026-12-06', '2026-12-07', '2026-12-08', '2026-12-09', '2026-12-10', '2026-12-11', '2026-12-12'])
+      expect(days.filter((d) => d.isToday).map((d) => d.dayKey)).toEqual(['2026-12-12'])
+      expect(days.every((d) => d.isCurrentMonth)).toBe(true)
     })
   })
 
@@ -235,9 +247,19 @@ describe('calendar date utils', () => {
       expect(capitalizeFirst('')).toBe('')
     })
 
-    it('should format the time of the day', () => {
+    it('should format the time of the day and hour labels', () => {
       expect(formatTime(date, 'en-US')).toMatch(/^03:05\s?PM$/)
       expect(formatTime(date, 'pt-BR')).toBe('15:05')
+      expect(formatHourLabel(9, 'pt-BR')).toBe('09:00')
+      expect(hourToTimeKey(7)).toBe('07:00')
+    })
+
+    it('should format week ranges within a month and across month/year boundaries', () => {
+      expect(formatWeekRange(new Date(2026, 11, 9), 'pt-BR')).toContain('dezembro')
+      expect(formatWeekRange(new Date(2026, 11, 9), 'pt-BR')).toContain('2026')
+      expect(formatWeekRange(new Date(2026, 11, 1), 'en-US')).toContain('November')
+      expect(formatWeekRange(new Date(2026, 11, 1), 'en-US')).toContain('December')
+      expect(formatWeekRange(new Date(2026, 11, 31), 'en-US')).toContain('2027')
     })
   })
 

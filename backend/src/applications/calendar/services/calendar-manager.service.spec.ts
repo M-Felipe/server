@@ -1,4 +1,4 @@
-import { HttpException, HttpStatus } from '@nestjs/common'
+import { ConflictException, HttpException, HttpStatus } from '@nestjs/common'
 import { Test, TestingModule } from '@nestjs/testing'
 import type { Mocked } from 'vitest'
 import type { UserModel } from '../../users/models/user.model.js'
@@ -27,6 +27,7 @@ describe(CalendarManager.name, () => {
     startAt: new Date('2026-03-10T09:00:00Z'),
     endAt: new Date('2026-03-10T10:00:00Z'),
     allDay: false,
+    busyStatus: 'busy',
     location: 'Room 1',
     meetingUrl: 'https://example.com/room',
     createdAt,
@@ -54,7 +55,8 @@ describe(CalendarManager.name, () => {
             listPersonal: vi.fn(),
             create: vi.fn(),
             update: vi.fn(),
-            delete: vi.fn()
+            delete: vi.fn(),
+            findPersonalConflicts: vi.fn()
           }
         }
       ]
@@ -67,6 +69,7 @@ describe(CalendarManager.name, () => {
     vi.resetAllMocks()
     // default: the created/updated row echoes the persisted values
     queries.create.mockImplementation(async (values: any) => makeEvent({ ...values }))
+    queries.findPersonalConflicts.mockResolvedValue([])
   })
 
   it('should be defined', () => {
@@ -110,6 +113,7 @@ describe(CalendarManager.name, () => {
           'startAt',
           'endAt',
           'allDay',
+          'busyStatus',
           'location',
           'meetingUrl',
           'createdAt',
@@ -167,7 +171,8 @@ describe(CalendarManager.name, () => {
         meetingUrl: 'https://example.com/room',
         startAt: base.startAt,
         endAt: base.endAt,
-        allDay: false
+        allDay: false,
+        busyStatus: 'busy'
       })
     })
 
@@ -304,6 +309,7 @@ describe(CalendarManager.name, () => {
         startAt: existing.startAt,
         endAt: existing.endAt,
         allDay: false,
+        busyStatus: 'busy',
         updatedByUserId: user.id,
         modifiedAt: expect.any(Date)
       })
@@ -516,6 +522,201 @@ describe(CalendarManager.name, () => {
       queries.findPersonalById.mockResolvedValue(timed())
       const res = await manager.update(user, 10, { title: 'Renamed' })
       expect(res).toMatchObject({ id: 10, title: 'Renamed', scope: CALENDAR_SCOPE.PERSONAL })
+    })
+  })
+
+  describe('busy status and conflicts', () => {
+    const slot = { startAt: new Date('2026-03-10T09:30:00Z'), endAt: new Date('2026-03-10T10:30:00Z') }
+    const timed = { title: 'New', allDay: false, ...slot }
+    const allDay = { title: 'Off', allDay: true, startAt: new Date('2026-03-10T00:00:00Z'), endAt: new Date('2026-03-10T00:00:00Z') }
+    const conflict = {
+      id: 3,
+      title: 'Existing',
+      startAt: new Date('2026-03-10T09:00:00Z'),
+      endAt: new Date('2026-03-10T10:00:00Z'),
+      allDay: false
+    }
+
+    const expectConflict = async (promise: Promise<unknown>) => {
+      const error = await promise.then(
+        () => undefined,
+        (e: unknown) => e
+      )
+      expect(error).toBeInstanceOf(ConflictException)
+      expect((error as ConflictException).getResponse()).toEqual({ code: 'CALENDAR_CONFLICT_WARNING', conflicts: [conflict] })
+    }
+
+    beforeEach(() => {
+      queries.update.mockImplementation(async (id: number, ownerId: number, values: any) => makeEvent({ id, ownerId, ...values }))
+    })
+
+    describe('create', () => {
+      it('should answer 409 with the conflicting events and persist nothing', async () => {
+        queries.findPersonalConflicts.mockResolvedValue([conflict])
+        await expectConflict(manager.create(user, timed))
+        expect(queries.findPersonalConflicts).toHaveBeenCalledWith(user.id, slot.startAt, slot.endAt, undefined)
+        expect(queries.create).not.toHaveBeenCalled()
+      })
+
+      it('should create despite the conflict with ignoreConflicts, without persisting that flag', async () => {
+        queries.findPersonalConflicts.mockResolvedValue([conflict])
+        await expect(manager.create(user, { ...timed, ignoreConflicts: true })).resolves.toMatchObject({ title: 'New', busyStatus: 'busy' })
+        expect(queries.create.mock.calls[0][0]).not.toHaveProperty('ignoreConflicts')
+      })
+
+      it('should still warn when ignoreConflicts is false', async () => {
+        queries.findPersonalConflicts.mockResolvedValue([conflict])
+        await expectConflict(manager.create(user, { ...timed, ignoreConflicts: false }))
+      })
+
+      it('should create a free event without looking for conflicts', async () => {
+        queries.findPersonalConflicts.mockResolvedValue([conflict])
+        await expect(manager.create(user, { ...timed, busyStatus: 'free' })).resolves.toMatchObject({ busyStatus: 'free' })
+        expect(queries.findPersonalConflicts).not.toHaveBeenCalled()
+      })
+
+      it('should default an all-day event to free (no conflict)', async () => {
+        queries.findPersonalConflicts.mockResolvedValue([conflict])
+        await expect(manager.create(user, allDay)).resolves.toMatchObject({ busyStatus: 'free' })
+        expect(queries.findPersonalConflicts).not.toHaveBeenCalled()
+      })
+
+      it('should check a busy all-day event over its normalized UTC range', async () => {
+        queries.findPersonalConflicts.mockResolvedValue([conflict])
+        await expectConflict(manager.create(user, { ...allDay, busyStatus: 'busy' }))
+        expect(queries.findPersonalConflicts).toHaveBeenCalledWith(
+          user.id,
+          new Date('2026-03-10T00:00:00Z'),
+          new Date('2026-03-11T00:00:00Z'),
+          undefined
+        )
+        expect(queries.create).not.toHaveBeenCalled()
+      })
+    })
+
+    describe('update', () => {
+      it('should exclude the updated event from the check', async () => {
+        queries.findPersonalById.mockResolvedValue(makeEvent())
+        await manager.update(user, 10, slot)
+        expect(queries.findPersonalConflicts).toHaveBeenCalledWith(user.id, slot.startAt, slot.endAt, 10)
+        expect(queries.update).toHaveBeenCalledTimes(1)
+      })
+
+      it.each([
+        ['title', { title: 'Renamed' }],
+        ['description', { description: 'Other' }],
+        ['location', { location: 'Room 2' }],
+        ['meetingUrl', { meetingUrl: 'https://example.com/other' }]
+      ])('should update only the %s of an already overlapping event without warning', async (_field, dto) => {
+        queries.findPersonalById.mockResolvedValue(makeEvent())
+        queries.findPersonalConflicts.mockResolvedValue([conflict])
+        await expect(manager.update(user, 10, dto)).resolves.toMatchObject(dto)
+      })
+
+      it('should not warn when the stored time and busyStatus are resent unchanged', async () => {
+        const existing = makeEvent()
+        queries.findPersonalById.mockResolvedValue(existing)
+        queries.findPersonalConflicts.mockResolvedValue([conflict])
+        const dto = { startAt: new Date(existing.startAt), endAt: new Date(existing.endAt), allDay: false, busyStatus: 'busy' as const }
+        await expect(manager.update(user, 10, dto)).resolves.toMatchObject({ busyStatus: 'busy' })
+      })
+
+      it('should not warn when the days of a busy all-day event are resent unchanged', async () => {
+        queries.findPersonalById.mockResolvedValue(
+          makeEvent({ allDay: true, startAt: new Date('2026-03-10T00:00:00Z'), endAt: new Date('2026-03-11T00:00:00Z') })
+        )
+        queries.findPersonalConflicts.mockResolvedValue([conflict])
+        const dto = { startAt: new Date('2026-03-10T00:00:00Z'), endAt: new Date('2026-03-10T00:00:00Z') }
+        await expect(manager.update(user, 10, dto)).resolves.toMatchObject({ allDay: true })
+      })
+
+      it.each([
+        ['startAt', { startAt: new Date('2026-03-10T08:00:00Z') }],
+        ['endAt', { endAt: new Date('2026-03-10T11:00:00Z') }],
+        ['allDay (kept busy)', { allDay: true, busyStatus: 'busy' as const }]
+      ])('should check the conflicts when %s changes', async (_field, dto) => {
+        queries.findPersonalById.mockResolvedValue(makeEvent())
+        queries.findPersonalConflicts.mockResolvedValue([conflict])
+        await expectConflict(manager.update(user, 10, dto))
+        expect(queries.update).not.toHaveBeenCalled()
+      })
+
+      it('should answer 409 and write nothing when the new time overlaps another event', async () => {
+        queries.findPersonalById.mockResolvedValue(makeEvent())
+        queries.findPersonalConflicts.mockResolvedValue([conflict])
+        await expectConflict(manager.update(user, 10, slot))
+        expect(queries.update).not.toHaveBeenCalled()
+      })
+
+      it('should move an event over another one with ignoreConflicts, without persisting that flag', async () => {
+        queries.findPersonalById.mockResolvedValue(makeEvent())
+        queries.findPersonalConflicts.mockResolvedValue([conflict])
+        await expect(manager.update(user, 10, { ...slot, ignoreConflicts: true })).resolves.toMatchObject(slot)
+        expect(queries.update.mock.calls[0][2]).not.toHaveProperty('ignoreConflicts')
+      })
+
+      it('should preserve the stored busyStatus when allDay does not change', async () => {
+        queries.findPersonalById.mockResolvedValue(makeEvent({ busyStatus: 'free' }))
+        queries.findPersonalConflicts.mockResolvedValue([conflict])
+        await manager.update(user, 10, { ...slot, allDay: false })
+        expect(queries.update.mock.calls[0][2]).toMatchObject({ busyStatus: 'free' })
+        expect(queries.findPersonalConflicts).not.toHaveBeenCalled()
+      })
+
+      it('should reapply the all-day default (free) when a busy timed event becomes all-day', async () => {
+        queries.findPersonalById.mockResolvedValue(makeEvent())
+        queries.findPersonalConflicts.mockResolvedValue([conflict])
+        await manager.update(user, 10, { allDay: true })
+        expect(queries.update.mock.calls[0][2]).toMatchObject({ allDay: true, busyStatus: 'free' })
+        expect(queries.findPersonalConflicts).not.toHaveBeenCalled()
+      })
+
+      it('should reapply the timed default (busy) and check when a free all-day event becomes timed', async () => {
+        queries.findPersonalById.mockResolvedValue(
+          makeEvent({ allDay: true, busyStatus: 'free', startAt: new Date('2026-03-10T00:00:00Z'), endAt: new Date('2026-03-11T00:00:00Z') })
+        )
+        queries.findPersonalConflicts.mockResolvedValue([conflict])
+        await expectConflict(manager.update(user, 10, { allDay: false, ...slot }))
+        expect(queries.update).not.toHaveBeenCalled()
+      })
+
+      it('should prefer the provided busyStatus over the default of the new mode', async () => {
+        queries.findPersonalById.mockResolvedValue(makeEvent())
+        queries.findPersonalConflicts.mockResolvedValue([conflict])
+        await expectConflict(manager.update(user, 10, { allDay: true, busyStatus: 'busy' }))
+        expect(queries.findPersonalConflicts).toHaveBeenCalledWith(user.id, new Date('2026-03-10T00:00:00Z'), new Date('2026-03-11T00:00:00Z'), 10)
+      })
+
+      it('should check when a free event is switched to busy', async () => {
+        queries.findPersonalById.mockResolvedValue(makeEvent({ busyStatus: 'free' }))
+        queries.findPersonalConflicts.mockResolvedValue([conflict])
+        await expectConflict(manager.update(user, 10, { busyStatus: 'busy' }))
+      })
+    })
+
+    describe('getConflicts', () => {
+      it('should return the conflicts of the current user, excluding the given event', async () => {
+        queries.findPersonalConflicts.mockResolvedValue([conflict])
+        await expect(manager.getConflicts(admin, { ...slot, allDay: false, excludeEventId: 9 })).resolves.toEqual({ conflicts: [conflict] })
+        expect(queries.findPersonalConflicts).toHaveBeenCalledWith(admin.id, slot.startAt, slot.endAt, 9)
+      })
+
+      it('should return nothing for a free slot, explicit or defaulted by allDay', async () => {
+        queries.findPersonalConflicts.mockResolvedValue([conflict])
+        await expect(manager.getConflicts(user, { ...slot, allDay: false, busyStatus: 'free' })).resolves.toEqual({ conflicts: [] })
+        await expect(manager.getConflicts(user, { startAt: allDay.startAt, endAt: allDay.endAt, allDay: true })).resolves.toEqual({ conflicts: [] })
+        expect(queries.findPersonalConflicts).not.toHaveBeenCalled()
+      })
+
+      it('should normalize a busy all-day slot before the check', async () => {
+        await manager.getConflicts(user, { startAt: slot.startAt, endAt: slot.endAt, allDay: true, busyStatus: 'busy' })
+        expect(queries.findPersonalConflicts).toHaveBeenCalledWith(
+          user.id,
+          new Date('2026-03-10T00:00:00Z'),
+          new Date('2026-03-11T00:00:00Z'),
+          undefined
+        )
+      })
     })
   })
 

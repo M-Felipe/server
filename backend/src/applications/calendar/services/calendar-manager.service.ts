@@ -1,8 +1,8 @@
-import { HttpException, HttpStatus, Injectable } from '@nestjs/common'
+import { ConflictException, HttpException, HttpStatus, Injectable } from '@nestjs/common'
 import type { UserModel } from '../../users/models/user.model.js'
-import { CALENDAR_SCOPE, PERSONAL_CALENDAR } from '../constants/calendar.js'
-import type { CreateCalendarEventDto, UpdateCalendarEventDto } from '../dto/calendar-event.dto.js'
-import type { CalendarEventProps, CalendarSource } from '../interfaces/calendar-event-props.interface.js'
+import { CALENDAR_BUSY_STATUS, CALENDAR_CONFLICT_WARNING, CALENDAR_SCOPE, type CalendarBusyStatus, PERSONAL_CALENDAR } from '../constants/calendar.js'
+import type { CalendarConflictsDto, CreateCalendarEventDto, UpdateCalendarEventDto } from '../dto/calendar-event.dto.js'
+import type { CalendarConflicts, CalendarEventProps, CalendarSource } from '../interfaces/calendar-event-props.interface.js'
 import type { CalendarEvent } from '../schemas/calendar-event.interface.js'
 import { addUTCDays, floorUTCDate } from '../utils/dates.js'
 import { CalendarQueries } from './calendar-queries.service.js'
@@ -27,10 +27,22 @@ export class CalendarManager {
     return this.toProps(event)
   }
 
+  async getConflicts(user: UserModel, dto: CalendarConflictsDto): Promise<CalendarConflicts> {
+    const { startAt, endAt } = this.resolveRange(dto)
+    const busyStatus = dto.busyStatus ?? this.defaultBusyStatus(dto.allDay)
+    if (busyStatus === CALENDAR_BUSY_STATUS.FREE) {
+      return { conflicts: [] }
+    }
+    return { conflicts: await this.calendarQueries.findPersonalConflicts(user.id, startAt, endAt, dto.excludeEventId) }
+  }
+
   async create(user: UserModel, dto: CreateCalendarEventDto): Promise<CalendarEventProps> {
     const allDay = dto.allDay
-    const { startAt, endAt } = allDay ? this.normalizeAllDayRange(dto.startAt, dto.endAt) : { startAt: dto.startAt, endAt: dto.endAt }
-    this.assertValidRange(startAt, endAt)
+    const { startAt, endAt } = this.resolveRange(dto)
+    const busyStatus = dto.busyStatus ?? this.defaultBusyStatus(allDay)
+    if (busyStatus === CALENDAR_BUSY_STATUS.BUSY && !dto.ignoreConflicts) {
+      await this.assertNoConflicts(user, startAt, endAt)
+    }
     const event = await this.calendarQueries.create({
       ownerId: user.id,
       spaceId: null,
@@ -42,7 +54,8 @@ export class CalendarManager {
       meetingUrl: dto.meetingUrl ?? null,
       startAt,
       endAt,
-      allDay
+      allDay,
+      busyStatus
     })
     return this.toProps(event)
   }
@@ -52,10 +65,22 @@ export class CalendarManager {
     const allDay = dto.allDay ?? existing.allDay
     const { startAt, endAt } = this.resolveUpdatedRange(existing, dto, allDay)
     this.assertValidRange(startAt, endAt)
+    // Switching between timed and all-day reapplies the default of the new mode; otherwise the stored value is kept.
+    const busyStatus = dto.busyStatus ?? (allDay === existing.allDay ? existing.busyStatus : this.defaultBusyStatus(allDay))
+    // Only a change of the occupied slot is checked, so an accepted overlap does not block editing the other fields.
+    const isSlotChanged =
+      startAt.getTime() !== existing.startAt.getTime() ||
+      endAt.getTime() !== existing.endAt.getTime() ||
+      allDay !== existing.allDay ||
+      busyStatus !== existing.busyStatus
+    if (isSlotChanged && busyStatus === CALENDAR_BUSY_STATUS.BUSY && !dto.ignoreConflicts) {
+      await this.assertNoConflicts(user, startAt, endAt, id)
+    }
     const values: Partial<CalendarEvent> = {
       startAt,
       endAt,
       allDay,
+      busyStatus,
       updatedByUserId: user.id,
       modifiedAt: new Date()
     }
@@ -116,6 +141,29 @@ export class CalendarManager {
     return { startAt: floorUTCDate(startAt), endAt: addUTCDays(floorUTCDate(endAt), 1) }
   }
 
+  /* Final bounds of a new range: all-day dates are normalized, then the range is validated (400). */
+  private resolveRange(dto: { startAt: Date; endAt: Date; allDay: boolean }): { startAt: Date; endAt: Date } {
+    const range = dto.allDay ? this.normalizeAllDayRange(dto.startAt, dto.endAt) : { startAt: dto.startAt, endAt: dto.endAt }
+    this.assertValidRange(range.startAt, range.endAt)
+    return range
+  }
+
+  private defaultBusyStatus(allDay: boolean): CalendarBusyStatus {
+    return allDay ? CALENDAR_BUSY_STATUS.FREE : CALENDAR_BUSY_STATUS.BUSY
+  }
+
+  /*
+    Personal calendar policy: overlapping is a warning (409) that the client can override with `ignoreConflicts`.
+    The check and the write are not atomic: two concurrent requests may both pass, which is acceptable for a warning.
+    Known limitation: a busy all-day event covers its UTC day, not the day of the user's timezone.
+  */
+  private async assertNoConflicts(user: UserModel, startAt: Date, endAt: Date, excludeEventId?: number): Promise<void> {
+    const conflicts = await this.calendarQueries.findPersonalConflicts(user.id, startAt, endAt, excludeEventId)
+    if (conflicts.length > 0) {
+      throw new ConflictException({ code: CALENDAR_CONFLICT_WARNING, conflicts })
+    }
+  }
+
   private assertValidRange(startAt: Date, endAt: Date): void {
     if (!(endAt.getTime() > startAt.getTime())) {
       throw new HttpException('endAt must be after startAt', HttpStatus.BAD_REQUEST)
@@ -130,6 +178,7 @@ export class CalendarManager {
       startAt: event.startAt,
       endAt: event.endAt,
       allDay: event.allDay,
+      busyStatus: event.busyStatus,
       location: event.location,
       meetingUrl: event.meetingUrl,
       createdAt: event.createdAt,

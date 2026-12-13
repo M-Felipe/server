@@ -2,12 +2,15 @@ import { describe, expect, it } from 'vitest'
 import { makeEvent, withTimeZone } from '../../testing/calendar-test.utils'
 import {
   allDayEndBeforeMidnight,
+  buildConflictCheckPayload,
   buildCreatePayload,
   buildInitialFormValue,
   buildUpdatePayload,
   type CalendarEventFormValue,
   formatEventPeriod,
-  resolvePeriod
+  needsConflictCheck,
+  resolvePeriod,
+  withConflictOverride
 } from './calendar-event-dialog.utils'
 
 const SAO_PAULO = 'America/Sao_Paulo' // UTC-3, no DST in 2026
@@ -20,6 +23,7 @@ const plain = (text: string): string => text.replace(/\s/g, ' ')
 const makeForm = (overrides: Partial<CalendarEventFormValue> = {}): CalendarEventFormValue => ({
   title: 'Planning',
   allDay: false,
+  busyStatus: 'busy',
   startDate: new Date(2026, 2, 10),
   startTime: '09:00',
   endDate: new Date(2026, 2, 10),
@@ -59,6 +63,29 @@ describe('calendar event dialog utils', () => {
       withTimeZone(SAO_PAULO, () => {
         const form = buildInitialFormValue(null, '2026-03-10')
         expect(form).toMatchObject({ title: '', allDay: false, startTime: '09:00', endTime: '10:00' })
+        expect(form.startDate).toEqual(new Date(2026, 2, 10))
+        expect(form.endDate).toEqual(new Date(2026, 2, 10))
+      })
+    })
+
+    it('should start a new event at the preselected day and time (+1h), rolling over midnight at 23:00', () => {
+      withTimeZone(SAO_PAULO, () => {
+        const afternoon = buildInitialFormValue(null, '2026-03-10', new Date(), '14:00')
+        expect(afternoon).toMatchObject({ allDay: false, startTime: '14:00', endTime: '15:00' })
+        expect(afternoon.startDate).toEqual(new Date(2026, 2, 10))
+        expect(afternoon.endDate).toEqual(new Date(2026, 2, 10))
+
+        const late = buildInitialFormValue(null, '2026-03-10', new Date(), '23:00')
+        expect(late).toMatchObject({ allDay: false, startTime: '23:00', endTime: '00:00' })
+        expect(late.startDate).toEqual(new Date(2026, 2, 10))
+        expect(late.endDate).toEqual(new Date(2026, 2, 11))
+      })
+    })
+
+    it('should start a free all-day event on the preselected day only', () => {
+      withTimeZone(SAO_PAULO, () => {
+        const form = buildInitialFormValue(null, '2026-03-10', new Date(), null, true)
+        expect(form).toMatchObject({ allDay: true, busyStatus: 'free' })
         expect(form.startDate).toEqual(new Date(2026, 2, 10))
         expect(form.endDate).toEqual(new Date(2026, 2, 10))
       })
@@ -128,7 +155,13 @@ describe('calendar event dialog utils', () => {
     it('should send a timed event as UTC instants (Z, seconds at 0), never with an offset', () => {
       withTimeZone(SAO_PAULO, () => {
         const payload = buildCreatePayload(makeForm())
-        expect(payload).toEqual({ title: 'Planning', allDay: false, startAt: '2026-03-10T12:00:00.000Z', endAt: '2026-03-10T13:00:00.000Z' })
+        expect(payload).toEqual({
+          title: 'Planning',
+          allDay: false,
+          busyStatus: 'busy',
+          startAt: '2026-03-10T12:00:00.000Z',
+          endAt: '2026-03-10T13:00:00.000Z'
+        })
         expect(payload.startAt).not.toMatch(/[+-]\d{2}:\d{2}$/)
       })
     })
@@ -136,8 +169,16 @@ describe('calendar event dialog utils', () => {
     it('should send a one-day all-day event as the same UTC day at both bounds, whatever the time zone', () => {
       for (const zone of [SAO_PAULO, LOS_ANGELES, AUCKLAND]) {
         withTimeZone(zone, () => {
-          const payload = buildCreatePayload(makeForm({ allDay: true, endDate: new Date(2026, 2, 10), startTime: '', endTime: '' }))
-          expect(payload).toEqual({ title: 'Planning', allDay: true, startAt: '2026-03-10T00:00:00.000Z', endAt: '2026-03-10T00:00:00.000Z' })
+          const payload = buildCreatePayload(
+            makeForm({ allDay: true, busyStatus: 'free', endDate: new Date(2026, 2, 10), startTime: '', endTime: '' })
+          )
+          expect(payload).toEqual({
+            title: 'Planning',
+            allDay: true,
+            busyStatus: 'free',
+            startAt: '2026-03-10T00:00:00.000Z',
+            endAt: '2026-03-10T00:00:00.000Z'
+          })
         })
       }
     })
@@ -171,7 +212,7 @@ describe('calendar event dialog utils', () => {
           description: 'Agenda\nitem'
         })
         const bare = buildCreatePayload(makeForm({ location: '  ', meetingUrl: ' ', description: '   ' }))
-        expect(Object.keys(bare).sort()).toEqual(['allDay', 'endAt', 'startAt', 'title'])
+        expect(Object.keys(bare).sort()).toEqual(['allDay', 'busyStatus', 'endAt', 'startAt', 'title'])
       })
     })
 
@@ -253,7 +294,8 @@ describe('calendar event dialog utils', () => {
     it('should send allDay + startAt + endAt together when an event becomes all-day', () => {
       withTimeZone(SAO_PAULO, () => {
         const payload = buildUpdatePayload(timedInitial(), { ...timedInitial(), allDay: true })
-        expect(payload).toEqual({ allDay: true, startAt: '2026-03-10T00:00:00.000Z', endAt: '2026-03-10T00:00:00.000Z' })
+        // the server would otherwise reapply the default of the new mode
+        expect(payload).toEqual({ allDay: true, busyStatus: 'busy', startAt: '2026-03-10T00:00:00.000Z', endAt: '2026-03-10T00:00:00.000Z' })
       })
     })
 
@@ -266,14 +308,14 @@ describe('calendar event dialog utils', () => {
           endDate: new Date(2026, 2, 10),
           endTime: '10:00'
         })
-        expect(payload).toEqual({ allDay: false, startAt: '2026-03-10T12:00:00.000Z', endAt: '2026-03-10T13:00:00.000Z' })
+        expect(payload).toEqual({ allDay: false, busyStatus: 'busy', startAt: '2026-03-10T12:00:00.000Z', endAt: '2026-03-10T13:00:00.000Z' })
       })
     })
 
     it('should send the three keys even when the toggle is the only change', () => {
       withTimeZone(SAO_PAULO, () => {
         const payload = buildUpdatePayload(allDayInitial(), { ...allDayInitial(), allDay: false, endDate: new Date(2026, 2, 11) })
-        expect(Object.keys(payload).sort()).toEqual(['allDay', 'endAt', 'startAt'])
+        expect(Object.keys(payload).sort()).toEqual(['allDay', 'busyStatus', 'endAt', 'startAt'])
       })
     })
 
@@ -320,6 +362,84 @@ describe('calendar event dialog utils', () => {
           }
         })
       }
+    })
+  })
+
+  describe('availability', () => {
+    it('should start a new event as busy and load the stored availability of an event', () => {
+      expect(buildInitialFormValue(null).busyStatus).toBe('busy')
+      expect(buildInitialFormValue(null, '2026-03-10').busyStatus).toBe('busy')
+      expect(buildInitialFormValue(makeEvent({ busyStatus: 'free' })).busyStatus).toBe('free')
+      expect(buildInitialFormValue(makeEvent({ allDay: true, busyStatus: 'busy' })).busyStatus).toBe('busy')
+    })
+
+    it('should send the chosen availability on creation', () => {
+      expect(buildCreatePayload(makeForm({ busyStatus: 'free' })).busyStatus).toBe('free')
+    })
+
+    it('should send the availability alone when it is the only change', () => {
+      expect(buildUpdatePayload(makeForm(), makeForm({ busyStatus: 'free' }))).toEqual({ busyStatus: 'free' })
+    })
+
+    it('should add ignoreConflicts only to a confirmed write', () => {
+      expect(withConflictOverride({ title: 'x' }, true)).toEqual({ title: 'x', ignoreConflicts: true })
+      expect(withConflictOverride({ title: 'x' }, false)).toEqual({ title: 'x' })
+    })
+  })
+
+  describe('needsConflictCheck', () => {
+    const initial = () => makeForm()
+
+    it.each<[string, Partial<CalendarEventFormValue>, boolean]>([
+      ['a busy timed event', {}, true],
+      ['a busy all-day event', { allDay: true }, true],
+      ['a free event', { busyStatus: 'free' }, false]
+    ])('should answer on creation for %s', (_case, overrides, expected) => {
+      expect(needsConflictCheck(initial(), makeForm(overrides), false)).toBe(expected)
+    })
+
+    it.each<[string, Partial<CalendarEventFormValue>, boolean]>([
+      ['nothing changed', {}, false],
+      ['only the title and texts changed', { title: 'Retro', location: 'Room', description: 'd' }, false],
+      ['the start time changed', { startTime: '09:30' }, true],
+      ['the end date changed', { endDate: new Date(2026, 2, 11) }, true],
+      ['the event becomes all-day and stays busy', { allDay: true }, true],
+      ['the event becomes all-day and free', { allDay: true, busyStatus: 'free' }, false],
+      ['the event becomes free', { busyStatus: 'free' }, false],
+      ['the event is moved but free', { startTime: '09:30', busyStatus: 'free' }, false]
+    ])('should answer on edition when %s', (_case, overrides, expected) => {
+      expect(needsConflictCheck(initial(), makeForm(overrides), true)).toBe(expected)
+    })
+
+    it('should check a free event that becomes busy', () => {
+      expect(needsConflictCheck(makeForm({ busyStatus: 'free' }), makeForm(), true)).toBe(true)
+    })
+  })
+
+  describe('buildConflictCheckPayload', () => {
+    it('should describe the slot of a timed event and exclude the edited one', () => {
+      withTimeZone(SAO_PAULO, () => {
+        expect(buildConflictCheckPayload(makeForm(), 7)).toEqual({
+          startAt: '2026-03-10T12:00:00.000Z',
+          endAt: '2026-03-10T13:00:00.000Z',
+          allDay: false,
+          busyStatus: 'busy',
+          excludeEventId: 7
+        })
+      })
+    })
+
+    it('should send the inclusive days of an all-day event without any excluded id on creation', () => {
+      expect(buildConflictCheckPayload(makeForm({ allDay: true, endDate: new Date(2026, 2, 12) }))).toEqual({
+        startAt: '2026-03-10T00:00:00.000Z',
+        endAt: '2026-03-12T00:00:00.000Z',
+        allDay: true,
+        busyStatus: 'busy'
+      })
+    })
+
+    it('should return null for an invalid period', () => {
+      expect(buildConflictCheckPayload(makeForm({ startDate: null }))).toBeNull()
     })
   })
 

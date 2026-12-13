@@ -412,6 +412,149 @@ describe('Calendar (e2e)', () => {
     expect((await getEvent(tokens.access, eventId)).statusCode).toEqual(404)
   })
 
+  describe('busy status and conflicts', () => {
+    // A dedicated user keeps the slots free of any other event; deleting it cascades to its events.
+    let owner: UserModel
+    let access: string
+    let first: any
+    let next: any
+
+    const CONFLICTS_URL = `${EVENTS_URL}/${CALENDAR_ROUTE.CONFLICTS}`
+    const at = (time: string) => `2026-04-14T${time}:00.000Z`
+    const slot = (from: string, to: string, extra: Record<string, unknown> = {}) => ({
+      title: `${titlePrefix}-conflict`,
+      startAt: at(from),
+      endAt: at(to),
+      ...extra
+    })
+    const conflictIds = (res: { json: () => any }) => res.json().conflicts.map((c: { id: number }) => c.id)
+    const checkConflicts = (body: Record<string, unknown>, token: string = access) =>
+      app.inject({ method: 'POST', url: CONFLICTS_URL, headers: authHeader(token), body })
+    const countEvents = async () => (await getEvents(access, at('00:00'), '2026-04-21T00:00:00.000Z')).json().length
+
+    beforeAll(async () => {
+      owner = await createTestUser(USER_PERMISSION.PERSONAL_SPACE)
+      access = (await authManager.getTokens(owner)).access
+    })
+
+    afterAll(async () => {
+      if (owner) {
+        await deleteTestUser(owner)
+      }
+    })
+
+    it('creates a timed event as busy by default', async () => {
+      const res = await createEvent(slot('09:00', '10:00'), access)
+      expect(res.statusCode).toEqual(201)
+      first = res.json()
+      expect(first.busyStatus).toBe('busy')
+      expect((await calendarQueries.findPersonalById(owner.id, first.id))?.busyStatus).toBe('busy')
+    })
+
+    it('answers 409 with the conflicting events and stores nothing', async () => {
+      const res = await createEvent(slot('09:30', '10:30'), access)
+      expect(res.statusCode).toEqual(409)
+      expect(res.json()).toEqual({
+        code: 'CALENDAR_CONFLICT_WARNING',
+        conflicts: [{ id: first.id, title: `${titlePrefix}-conflict`, startAt: at('09:00'), endAt: at('10:00'), allDay: false }]
+      })
+      expect(await countEvents()).toBe(1)
+    })
+
+    it('does not conflict with a touching event', async () => {
+      const res = await createEvent(slot('10:00', '11:00'), access)
+      expect(res.statusCode).toEqual(201)
+      next = res.json()
+    })
+
+    it('accepts a free event over a busy one', async () => {
+      const res = await createEvent(slot('09:15', '09:45', { busyStatus: 'free' }), access)
+      expect(res.statusCode).toEqual(201)
+      expect(res.json().busyStatus).toBe('free')
+    })
+
+    it('does not warn when an event is updated without moving it', async () => {
+      const res = await patchEvent(access, first.id, { title: `${titlePrefix}-conflict-renamed`, startAt: at('09:00'), endAt: at('10:00') })
+      expect(res.statusCode).toEqual(200)
+    })
+
+    it('answers 409 when an event is moved over another one and leaves it untouched', async () => {
+      const res = await patchEvent(access, first.id, { endAt: at('10:30') })
+      expect(res.statusCode).toEqual(409)
+      expect(res.json().code).toBe('CALENDAR_CONFLICT_WARNING')
+      expect(conflictIds(res)).toEqual([next.id])
+      expect((await getEvent(access, first.id)).json().endAt).toBe(at('10:00'))
+    })
+
+    it('creates the overlapping event with ignoreConflicts', async () => {
+      const res = await createEvent(slot('09:30', '10:30', { ignoreConflicts: true }), access)
+      expect(res.statusCode).toEqual(201)
+      expect(res.json()).not.toHaveProperty('ignoreConflicts')
+    })
+
+    it('updates only the title of an event that already overlaps => 200', async () => {
+      const title = `${titlePrefix}-conflict-overlapping`
+      const res = await patchEvent(access, first.id, { title })
+      expect(res.statusCode).toEqual(200)
+      expect(res.json()).toMatchObject({ title, startAt: at('09:00'), endAt: at('10:00'), busyStatus: 'busy' })
+
+      // Resending the stored time along with other fields does not move the event either.
+      const resent = await patchEvent(access, first.id, { location: 'Room 2', startAt: at('09:00'), endAt: at('10:00'), allDay: false })
+      expect(resent.statusCode).toEqual(200)
+
+      // Moving it is checked again.
+      expect((await patchEvent(access, first.id, { startAt: at('09:15') })).statusCode).toEqual(409)
+    })
+
+    it(`POST ${CONFLICTS_URL} => 200 (ordered by start, free events ignored, id excluded)`, async () => {
+      const all = await checkConflicts({ startAt: at('09:00'), endAt: at('11:00'), timezone: 'America/Sao_Paulo' })
+      expect(all.statusCode).toEqual(200)
+      expect(all.json().conflicts.map((c: { startAt: string }) => c.startAt)).toEqual([at('09:00'), at('09:30'), at('10:00')])
+
+      const excluded = await checkConflicts({ startAt: at('09:00'), endAt: at('11:00'), excludeEventId: first.id })
+      expect(conflictIds(excluded)).not.toContain(first.id)
+
+      expect((await checkConflicts({ startAt: at('11:00'), endAt: at('12:00') })).json()).toEqual({ conflicts: [] })
+      expect((await checkConflicts({ startAt: at('09:00'), endAt: at('11:00'), busyStatus: 'free' })).json()).toEqual({ conflicts: [] })
+    })
+
+    it('keeps the conflicts private to the owner, even from an administrator', async () => {
+      const res = await checkConflicts({ startAt: at('09:00'), endAt: at('11:00') }, adminTokens.access)
+      expect(res.statusCode).toEqual(200)
+      expect(conflictIds(res)).not.toContain(first.id)
+    })
+
+    it('rejects an invalid conflicts query or busyStatus with 400', async () => {
+      expect((await checkConflicts({ startAt: at('10:00'), endAt: at('10:00') })).statusCode).toEqual(400)
+      expect((await checkConflicts({ startAt: at('09:00'), endAt: at('10:00'), timezone: 'Mars/Olympus' })).statusCode).toEqual(400)
+      expect((await createEvent(slot('13:00', '14:00', { busyStatus: 'tentative' }), access)).statusCode).toEqual(400)
+    })
+
+    it('rejects the conflicts query without authentication or personal_space permission', async () => {
+      const body = { startAt: at('09:00'), endAt: at('10:00') }
+      expect((await app.inject({ method: 'POST', url: CONFLICTS_URL, body })).statusCode).toEqual(401)
+      const noPersonalSpace = await createTestUser(USER_PERMISSION.WEBDAV)
+      const tokensWithoutSpace = await authManager.getTokens(noPersonalSpace)
+      expect((await checkConflicts(body, tokensWithoutSpace.access)).statusCode).toEqual(403)
+    })
+
+    it('creates an all-day event as free by default, then warns once it is switched to busy', async () => {
+      const res = await createEvent(slot('00:00', '00:00', { allDay: true }), access)
+      expect(res.statusCode).toEqual(201)
+      expect(res.json().busyStatus).toBe('free')
+
+      const busy = await patchEvent(access, res.json().id, { busyStatus: 'busy' })
+      expect(busy.statusCode).toEqual(409)
+      expect(conflictIds(busy)).toContain(first.id)
+      expect((await getEvent(access, res.json().id)).json().busyStatus).toBe('free')
+    })
+
+    it('compares a busy all-day event over its UTC day', async () => {
+      const res = await checkConflicts({ startAt: at('00:00'), endAt: at('00:00'), allDay: true, busyStatus: 'busy' })
+      expect(conflictIds(res)).toContain(first.id)
+    })
+  })
+
   /* Helpers */
 
   function authHeader(token: string) {

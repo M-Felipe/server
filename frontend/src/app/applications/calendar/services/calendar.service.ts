@@ -1,8 +1,15 @@
 import { HttpClient, HttpParams } from '@angular/common/http'
 import { inject, Injectable } from '@angular/core'
 import { map, Observable } from 'rxjs'
-import { API_CALENDAR_CALENDARS, API_CALENDAR_EVENTS } from '../calendar.constants'
-import type { CalendarEventDto, CalendarSource, CreateCalendarEventPayload, UpdateCalendarEventPayload } from '../interfaces/calendar.interface'
+import { API_CALENDAR_CALENDARS, API_CALENDAR_CONFLICTS, API_CALENDAR_EVENTS } from '../calendar.constants'
+import type {
+  CalendarConflictResponse,
+  CalendarEventDto,
+  CalendarSource,
+  ConflictCheckPayload,
+  CreateCalendarEventPayload,
+  UpdateCalendarEventPayload
+} from '../interfaces/calendar.interface'
 import { CalendarEventModel } from '../models/calendar-event.model'
 
 @Injectable({ providedIn: 'root' })
@@ -22,6 +29,11 @@ export class CalendarService {
 
   getEvent(id: number): Observable<CalendarEventModel> {
     return this.http.get<CalendarEventDto>(this.eventUrl(id)).pipe(map((e) => new CalendarEventModel(e)))
+  }
+
+  /* Busy events overlapping a slot; a POST that reads only */
+  getConflicts(payload: ConflictCheckPayload): Observable<CalendarConflictResponse> {
+    return this.http.post<CalendarConflictResponse>(API_CALENDAR_CONFLICTS, payload)
   }
 
   create(payload: CreateCalendarEventPayload): Observable<CalendarEventModel> {

@@ -1,0 +1,2 @@
+ALTER TABLE `calendar_events` ADD `busyStatus` varchar(16) DEFAULT 'busy' NOT NULL;--> statement-breakpoint
+UPDATE `calendar_events` SET `busyStatus` = 'free', `modifiedAt` = `modifiedAt` WHERE `allDay` = 1;

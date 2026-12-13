@@ -1,0 +1,149 @@
+<div class="calendar-week" role="grid" [attr.aria-label]="'Calendar' | translate: locale.language">
+  <div #scroller class="calendar-week__scroller">
+    <div class="calendar-week__canvas">
+      <div class="calendar-week__top">
+        <div class="calendar-week__header-row" role="row">
+          <div class="calendar-week__corner" role="columnheader">
+            <span class="visually-hidden" l10nTranslate>calendar_time</span>
+          </div>
+
+          @for (col of columns(); track col.cell.dayKey) {
+            <div
+              class="calendar-week__day-header"
+              role="columnheader"
+              [class.calendar-week__day-header--today]="col.cell.isToday"
+              [attr.data-week-header]="col.cell.dayKey"
+              [attr.aria-current]="col.cell.isToday ? 'date' : null"
+              [attr.aria-label]="col.ariaLabel"
+            >
+              <span class="calendar-week__weekday">{{ col.weekdayShort }}</span>
+              <span class="calendar-week__day-number">{{ col.cell.date.getDate() }}</span>
+            </div>
+          }
+        </div>
+
+        <div class="calendar-week__all-day-row" role="row">
+          <div class="calendar-week__all-day-label" role="rowheader">
+            <span l10nTranslate>calendar_all_day</span>
+          </div>
+
+          @for (col of columns(); track col.cell.dayKey; let dayIndex = $index) {
+            <div
+              class="calendar-week__all-day-cell"
+              role="gridcell"
+              tabindex="-1"
+              [class.calendar-week__all-day-cell--today]="col.cell.isToday"
+              [class.calendar-week__all-day-cell--creatable]="canCreate()"
+              [attr.data-allday-key]="col.cell.dayKey"
+              [attr.aria-label]="
+                col.allDayEvents.length
+                  ? ((col.allDayEvents.length === 1 ? 'calendar_one_event_aria' : 'calendar_events_aria')
+                    | translate: locale.language : { count: col.allDayEvents.length, date: col.ariaLabel + ' – ' + ('calendar_all_day' | translate: locale.language) })
+                  : col.ariaLabel + ' – ' + ('calendar_all_day' | translate: locale.language)
+              "
+              (click)="onAllDayCellClick(col.cell.dayKey)"
+              (keydown)="onAllDayCellKeydown($event, dayIndex, col)"
+            >
+              @for (display of col.visibleAllDayEvents; track display.event.id) {
+                <button
+                  type="button"
+                  class="calendar-chip calendar-chip--all-day"
+                  [class.calendar-chip--multi-day]="display.event.isMultiDay"
+                  [class.calendar-chip--continues-before]="display.continuesBefore"
+                  [class.calendar-chip--continues-after]="display.continuesAfter"
+                  [class.calendar-chip--readonly]="!display.event.canEdit"
+                  [attr.title]="display.event.title"
+                  (click)="onEventClick($event, display.event)"
+                >
+                  @if (display.continuesBefore) {
+                    <span class="calendar-chip__arrow" aria-hidden="true">‹</span>
+                  }
+                  <span class="calendar-chip__title">{{ display.event.title }}</span>
+                  @if (display.continuesAfter) {
+                    <span class="calendar-chip__arrow calendar-chip__arrow--end" aria-hidden="true">›</span>
+                  }
+                </button>
+              }
+
+              @if (col.hiddenAllDayCount > 0) {
+                <button
+                  type="button"
+                  class="calendar-cell__more"
+                  [attr.aria-label]="
+                    (col.hiddenAllDayCount === 1 ? 'calendar_one_more_event_aria' : 'calendar_more_events_aria')
+                      | translate: locale.language : { count: col.hiddenAllDayCount, date: col.ariaLabel }
+                  "
+                  (click)="onMoreClick($event, col.cell.dayKey)"
+                >
+                  {{ 'calendar_more_events' | translate: locale.language : { count: col.hiddenAllDayCount } }}
+                </button>
+              }
+            </div>
+          }
+        </div>
+      </div>
+
+      <div class="calendar-week__timed">
+        @for (slot of hourSlots(); track slot.hour) {
+          <div class="calendar-week__hour-row" role="row" [attr.data-hour]="slot.hour">
+            <div class="calendar-week__hour-label" role="rowheader">
+              <span>{{ slot.label }}</span>
+            </div>
+
+            @for (col of columns(); track col.cell.dayKey; let dayIndex = $index) {
+              @let focused = activeFocusedSlot();
+              <div
+                class="calendar-week__slot"
+                role="gridcell"
+                [class.calendar-week__slot--today]="col.cell.isToday"
+                [class.calendar-week__slot--creatable]="canCreate()"
+                [attr.data-slot-day]="col.cell.dayKey"
+                [attr.data-slot-time]="slot.timeKey"
+                [attr.aria-label]="col.ariaLabel + ', ' + slot.label"
+                [attr.tabindex]="focused.dayKey === col.cell.dayKey && focused.hour === slot.hour ? 0 : -1"
+                (click)="onSlotClick(col.cell.dayKey, slot.hour, slot.timeKey)"
+                (keydown)="onSlotKeydown($event, dayIndex, slot.hour, col)"
+              ></div>
+            }
+          </div>
+        }
+
+        <div class="calendar-week__overlay">
+          <div class="calendar-week__overlay-gutter" aria-hidden="true"></div>
+
+          @for (col of columns(); track col.cell.dayKey) {
+            <div class="calendar-week__day-overlay" [attr.data-day-overlay]="col.cell.dayKey">
+              @if (col.cell.isToday) {
+                <div class="calendar-week__now-line" [style.top.%]="nowPercent()" aria-hidden="true"></div>
+              }
+
+              @for (item of col.timedEvents; track item.event.id) {
+                <button
+                  type="button"
+                  class="calendar-week-event"
+                  [class.calendar-week-event--readonly]="!item.event.canEdit"
+                  [class.calendar-week-event--continues-before]="item.continuesBefore"
+                  [class.calendar-week-event--continues-after]="item.continuesAfter"
+                  [class.calendar-week-event--compact]="item.heightPercent < 3.5"
+                  [style.top.%]="item.topPercent"
+                  [style.height.%]="item.heightPercent"
+                  [style.left.%]="item.leftPercent"
+                  [style.width.%]="item.widthPercent"
+                  [attr.data-event-id]="item.event.id"
+                  [attr.title]="item.timeLabel ? item.event.title + ' (' + item.timeLabel + ')' : item.event.title"
+                  [attr.aria-label]="item.timeLabel ? item.event.title + ', ' + item.timeLabel : item.event.title"
+                  (click)="onEventClick($event, item.event)"
+                >
+                  <span class="calendar-week-event__title">{{ item.event.title }}</span>
+                  @if (item.timeLabel) {
+                    <span class="calendar-week-event__time">{{ item.timeLabel }}</span>
+                  }
+                </button>
+              }
+            </div>
+          }
+        </div>
+      </div>
+    </div>
+  </div>
+</div>

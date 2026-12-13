@@ -21,7 +21,8 @@ describe(CalendarController.name, () => {
     get: vi.fn(),
     create: vi.fn(),
     update: vi.fn(),
-    delete: vi.fn()
+    delete: vi.fn(),
+    getConflicts: vi.fn()
   } as unknown as Mocked<CalendarManager>
 
   beforeAll(async () => {
@@ -87,8 +88,20 @@ describe(CalendarController.name, () => {
     expect(manager.delete).toHaveBeenCalledWith(user, 10)
   })
 
+  it('getConflicts forwards the user and the DTO', async () => {
+    const dto = { startAt: new Date('2026-03-10T09:00:00Z'), endAt: new Date('2026-03-10T10:00:00Z'), allDay: false }
+    manager.getConflicts.mockResolvedValue({ conflicts: [] })
+    await expect(controller.getConflicts(user, dto)).resolves.toEqual({ conflicts: [] })
+    expect(manager.getConflicts).toHaveBeenCalledWith(user, dto)
+  })
+
+  it('the conflicts query answers 200 (it creates nothing)', () => {
+    expect(Reflect.getMetadata(HTTP_CODE_METADATA, CalendarController.prototype.getConflicts)).toBe(HttpStatus.OK)
+  })
+
   it.each([
     ['calendars', RequestMethod.GET, CALENDAR_ROUTE.CALENDARS],
+    ['getConflicts', RequestMethod.POST, `${CALENDAR_ROUTE.EVENTS}/${CALENDAR_ROUTE.CONFLICTS}`],
     ['list', RequestMethod.GET, CALENDAR_ROUTE.EVENTS],
     ['get', RequestMethod.GET, `${CALENDAR_ROUTE.EVENTS}/:id`],
     ['create', RequestMethod.POST, CALENDAR_ROUTE.EVENTS],

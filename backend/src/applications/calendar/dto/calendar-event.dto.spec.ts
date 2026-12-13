@@ -1,4 +1,4 @@
-import { createCalendarEventSchema, listCalendarEventsSchema, updateCalendarEventSchema } from './calendar-event.dto.js'
+import { calendarConflictsSchema, createCalendarEventSchema, listCalendarEventsSchema, updateCalendarEventSchema } from './calendar-event.dto.js'
 
 describe('Calendar event DTO schemas', () => {
   describe('createCalendarEventSchema', () => {
@@ -242,6 +242,91 @@ describe('Calendar event DTO schemas', () => {
     it('should reject dates without offset', () => {
       expect(updateCalendarEventSchema.safeParse({ startAt: '2026-03-10T09:00:00' }).success).toBe(false)
       expect(updateCalendarEventSchema.safeParse({ endAt: '2026-03-10T09:00:00' }).success).toBe(false)
+    })
+  })
+
+  describe('busyStatus and ignoreConflicts', () => {
+    const timed = { title: 'Meeting', startAt: '2026-03-10T09:00:00Z', endAt: '2026-03-10T10:00:00Z' }
+
+    it.each(['busy', 'free'])('should accept busyStatus %j on create and update', (busyStatus) => {
+      expect(createCalendarEventSchema.safeParse({ ...timed, busyStatus }).data).toMatchObject({ busyStatus })
+      expect(updateCalendarEventSchema.safeParse({ busyStatus }).data).toEqual({ busyStatus })
+    })
+
+    it.each(['BUSY', 'tentative', '', null, true])('should reject the invalid busyStatus %j on create and update', (busyStatus) => {
+      expect(createCalendarEventSchema.safeParse({ ...timed, busyStatus }).success).toBe(false)
+      expect(updateCalendarEventSchema.safeParse({ busyStatus }).success).toBe(false)
+    })
+
+    it('should not apply a busyStatus default (it depends on allDay and is resolved by the manager)', () => {
+      expect(createCalendarEventSchema.safeParse(timed).data).not.toHaveProperty('busyStatus')
+      expect(createCalendarEventSchema.safeParse({ ...timed, allDay: true }).data).not.toHaveProperty('busyStatus')
+    })
+
+    it('should accept a boolean ignoreConflicts and reject other types', () => {
+      expect(createCalendarEventSchema.safeParse({ ...timed, ignoreConflicts: true }).data).toMatchObject({ ignoreConflicts: true })
+      expect(updateCalendarEventSchema.safeParse({ title: 'x', ignoreConflicts: false }).data).toEqual({ title: 'x', ignoreConflicts: false })
+      expect(createCalendarEventSchema.safeParse({ ...timed, ignoreConflicts: 'true' }).success).toBe(false)
+      expect(updateCalendarEventSchema.safeParse({ title: 'x', ignoreConflicts: 1 }).success).toBe(false)
+    })
+
+    it('should reject an update carrying only ignoreConflicts (nothing to persist)', () => {
+      expect(updateCalendarEventSchema.safeParse({ ignoreConflicts: true }).success).toBe(false)
+    })
+  })
+
+  describe('calendarConflictsSchema', () => {
+    const valid = { startAt: '2026-03-10T09:00:00Z', endAt: '2026-03-10T10:00:00Z' }
+
+    const issuePaths = (input: unknown): string[] => {
+      const result = calendarConflictsSchema.safeParse(input)
+      return result.success ? [] : result.error.issues.map((issue) => issue.path.join('.'))
+    }
+
+    it('should parse a minimal query, default allDay to false and leave busyStatus unset', () => {
+      expect(calendarConflictsSchema.safeParse(valid).data).toEqual({
+        startAt: new Date(valid.startAt),
+        endAt: new Date(valid.endAt),
+        allDay: false
+      })
+    })
+
+    it('should accept every optional field', () => {
+      const result = calendarConflictsSchema.safeParse({ ...valid, busyStatus: 'free', excludeEventId: 12, timezone: 'America/Sao_Paulo' })
+      expect(result.data).toMatchObject({ busyStatus: 'free', excludeEventId: 12, timezone: 'America/Sao_Paulo' })
+    })
+
+    it('should convert offsets and drop the milliseconds like the create schema', () => {
+      const result = calendarConflictsSchema.safeParse({ startAt: '2026-03-10T09:00:00.900-03:00', endAt: '2026-03-10T10:00:00.100-03:00' })
+      expect(result.data!.startAt.toISOString()).toBe('2026-03-10T12:00:00.000Z')
+      expect(result.data!.endAt.toISOString()).toBe('2026-03-10T13:00:00.000Z')
+    })
+
+    it('should reject dates without offset or missing', () => {
+      expect(issuePaths({ ...valid, startAt: '2026-03-10T09:00:00' })).toEqual(['startAt'])
+      expect(issuePaths({ startAt: valid.startAt })).toEqual(['endAt'])
+    })
+
+    it('should reject a timed range where endAt is not after startAt', () => {
+      expect(issuePaths({ ...valid, endAt: valid.startAt })).toEqual(['endAt'])
+      expect(issuePaths({ startAt: valid.endAt, endAt: valid.startAt })).toEqual(['endAt'])
+    })
+
+    it('should accept the same day for an all-day range and reject an earlier end day', () => {
+      expect(issuePaths({ allDay: true, startAt: '2026-03-10T00:00:00Z', endAt: '2026-03-10T00:00:00Z' })).toEqual([])
+      expect(issuePaths({ allDay: true, startAt: '2026-03-11T00:00:00Z', endAt: '2026-03-10T00:00:00Z' })).toEqual(['endAt'])
+    })
+
+    it.each([0, -1, 1.5, '12'])('should reject the invalid excludeEventId %j', (excludeEventId) => {
+      expect(issuePaths({ ...valid, excludeEventId })).toEqual(['excludeEventId'])
+    })
+
+    it.each(['UTC', 'Europe/Paris', 'America/Argentina/Buenos_Aires'])('should accept the IANA timezone %j', (timezone) => {
+      expect(issuePaths({ ...valid, timezone })).toEqual([])
+    })
+
+    it.each(['', 'Mars/Olympus', '+02:00', `Europe/${'a'.repeat(64)}`])('should reject the invalid timezone %j', (timezone) => {
+      expect(issuePaths({ ...valid, timezone })).toContain('timezone')
     })
   })
 

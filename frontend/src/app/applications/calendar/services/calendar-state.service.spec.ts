@@ -34,7 +34,7 @@ class FakeCalendarApi {
   }
 }
 
-const fetchWindowOf = (anchor: Date, view: 'month' | 'list' = 'month') => {
+const fetchWindowOf = (anchor: Date, view: 'month' | 'week' | 'list' = 'month') => {
   const range = getFetchRange(getVisibleRange(view, anchor))
   return { from: range.start.toISOString(), to: range.end.toISOString() }
 }
@@ -174,8 +174,35 @@ describe('CalendarStateService', () => {
       expect(api.calls[1]).toMatchObject(fetchWindowOf(new Date(2026, 6, 15), 'list'))
     })
 
-    it('should restore the persisted view mode and ignore an unknown one', () => {
+    it('should navigate by ±7 days in week view, persist week mode, and return to current week on today()', () => {
+      const state = setup()
+      state.setView('week')
+      TestBed.tick()
+      expect(state.viewMode()).toBe('week')
+      expect(localStorage.getItem(CALENDAR_STORAGE_KEY.VIEW_MODE)).toBe('week')
+      expect(api.calls[1]).toMatchObject(fetchWindowOf(new Date(2026, 6, 15), 'week'))
+
+      state.next()
+      TestBed.tick()
+      expect(dayKeyOfLocalDate(state.anchorDate())).toBe('2026-07-22')
+      expect(api.calls[2]).toMatchObject(fetchWindowOf(new Date(2026, 6, 22), 'week'))
+
+      state.previous()
+      state.previous()
+      TestBed.tick()
+      expect(dayKeyOfLocalDate(state.anchorDate())).toBe('2026-07-08')
+
+      state.today()
+      expect(dayKeyOfLocalDate(state.anchorDate())).toBe('2026-07-15')
+    })
+
+    it('should restore the persisted view mode (including week) and ignore an unknown one', () => {
+      localStorage.setItem(CALENDAR_STORAGE_KEY.VIEW_MODE, 'week')
+      expect(setup().viewMode()).toBe('week')
+
+      TestBed.resetTestingModule()
       localStorage.setItem(CALENDAR_STORAGE_KEY.VIEW_MODE, 'list')
+      api = new FakeCalendarApi()
       expect(setup().viewMode()).toBe('list')
 
       TestBed.resetTestingModule()

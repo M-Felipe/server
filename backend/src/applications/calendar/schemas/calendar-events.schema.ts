@@ -4,6 +4,7 @@ import { collatedVarchar } from '../../../infrastructure/database/columns.js'
 import { DB_TEXT_COLLATION } from '../../../infrastructure/database/constants.js'
 import { spaces } from '../../spaces/schemas/spaces.schema.js'
 import { users } from '../../users/schemas/users.schema.js'
+import { CALENDAR_BUSY_STATUS, type CalendarBusyStatus } from '../constants/calendar.js'
 
 /*
   ownerId: defined for a personal event (spaceId must be null)
@@ -27,6 +28,8 @@ export const calendarEvents = mysqlTable(
     startAt: datetime('startAt', { mode: 'date' }).notNull(),
     endAt: datetime('endAt', { mode: 'date' }).notNull(),
     allDay: boolean('allDay').default(false).notNull(),
+    // Plain varchar (not a DB ENUM): the accepted values are enforced by the DTOs.
+    busyStatus: varchar('busyStatus', { length: 16 }).$type<CalendarBusyStatus>().notNull().default(CALENDAR_BUSY_STATUS.BUSY),
     location: collatedVarchar('location', { length: 255, collation: DB_TEXT_COLLATION }),
     meetingUrl: varchar('meetingUrl', { length: 2084 }),
     createdAt: datetime('createdAt', { mode: 'date' })

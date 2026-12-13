@@ -1,5 +1,5 @@
-import { MS_PER_DAY } from '../calendar.constants'
-import type { CalendarDayKey, CalendarEventDto, CalendarScope } from '../interfaces/calendar.interface'
+import { CALENDAR_BUSY_STATUS, MS_PER_DAY } from '../calendar.constants'
+import type { CalendarBusyStatus, CalendarDayKey, CalendarEventDto, CalendarScope } from '../interfaces/calendar.interface'
 import { dayKeyOfLocalDate, dayKeyOfUtcDate } from '../utils/calendar-date.utils'
 
 export class CalendarEventModel {
@@ -9,6 +9,7 @@ export class CalendarEventModel {
   readonly startAt: Date
   readonly endAt: Date
   readonly allDay: boolean
+  readonly busyStatus: CalendarBusyStatus
   readonly location: string | null
   readonly meetingUrl: string | null
   readonly createdAt: Date
@@ -27,6 +28,7 @@ export class CalendarEventModel {
     this.startAt = new Date(dto.startAt)
     this.endAt = new Date(dto.endAt)
     this.allDay = dto.allDay
+    this.busyStatus = dto.busyStatus ?? CALENDAR_BUSY_STATUS.BUSY
     this.location = dto.location ?? null
     this.meetingUrl = dto.meetingUrl ?? null
     this.createdAt = new Date(dto.createdAt)

@@ -1,4 +1,4 @@
-import type { CalendarScope } from '../constants/calendar.js'
+import type { CalendarBusyStatus, CalendarScope } from '../constants/calendar.js'
 
 export interface CalendarSource {
   id: 'personal'
@@ -15,6 +15,7 @@ export interface CalendarEventProps {
   startAt: Date
   endAt: Date
   allDay: boolean
+  busyStatus: CalendarBusyStatus
   location: string | null
   meetingUrl: string | null
   createdAt: Date
@@ -22,4 +23,16 @@ export interface CalendarEventProps {
   scope: CalendarScope
   canEdit: boolean
   canDelete: boolean
+}
+
+export interface CalendarConflict {
+  id: number
+  title: string
+  startAt: Date
+  endAt: Date
+  allDay: boolean
+}
+
+export interface CalendarConflicts {
+  conflicts: CalendarConflict[]
 }

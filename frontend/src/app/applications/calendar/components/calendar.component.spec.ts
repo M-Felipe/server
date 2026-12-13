@@ -101,10 +101,23 @@ describe('CalendarComponent & views', () => {
       })
 
       const host = fixture.nativeElement as HTMLElement
-      const monthBtn = host.querySelectorAll<HTMLButtonElement>('.view-switch__option')[0]
-      const listBtn = host.querySelectorAll<HTMLButtonElement>('.view-switch__option')[1]
+      const viewButtons = host.querySelectorAll<HTMLButtonElement>('.view-switch__option')
+      expect(viewButtons.length).toBe(3)
+      const [monthBtn, weekBtn, listBtn] = viewButtons
       expect(monthBtn.getAttribute('aria-pressed')).toBe('true')
+      expect(weekBtn.getAttribute('aria-pressed')).toBe('false')
       expect(listBtn.getAttribute('aria-pressed')).toBe('false')
+
+      weekBtn.click()
+      fixture.detectChanges()
+      expect(state.setView).toHaveBeenCalledWith(CALENDAR_VIEW_MODE.WEEK)
+      expect(weekBtn.getAttribute('aria-pressed')).toBe('true')
+      expect(host.querySelector('.calendar-toolbar__period')?.textContent).toContain('8')
+      expect(host.querySelector('.calendar-toolbar__period')?.textContent).toContain('14')
+
+      const navButtons = host.querySelectorAll<HTMLButtonElement>('.calendar-toolbar__nav button')
+      expect(navButtons[0].getAttribute('aria-label')).toBe('calendar_previous_week')
+      expect(navButtons[1].getAttribute('aria-label')).toBe('calendar_next_week')
 
       listBtn.click()
       fixture.detectChanges()
@@ -114,7 +127,6 @@ describe('CalendarComponent & views', () => {
       host.querySelector<HTMLButtonElement>('.calendar-toolbar__today')?.click()
       expect(state.today).toHaveBeenCalledTimes(1)
 
-      const navButtons = host.querySelectorAll<HTMLButtonElement>('.calendar-toolbar__nav button')
       navButtons[0].click()
       navButtons[1].click()
       expect(state.previous).toHaveBeenCalledTimes(1)
@@ -350,6 +362,182 @@ describe('CalendarComponent & views', () => {
       state.calendars.set([{ id: 'personal', scope: 'personal', name: 'Personal', canCreate: false, isManager: false }])
       fixture.detectChanges()
       expect(host.querySelector('.calendar-empty button')).toBeNull()
+    })
+  })
+
+  describe('week view (7-day Sunday grid with all-day row, hourly lanes and slot creation)', () => {
+    it('should render 7 columns starting on Sunday, highlight today, and format the week title', () => {
+      vi.useFakeTimers({ toFake: ['Date'] })
+      vi.setSystemTime(new Date(2026, 11, 9, 15, 12))
+      try {
+        state.viewMode.set(CALENDAR_VIEW_MODE.WEEK)
+        state.anchorDate.set(new Date(2026, 11, 9))
+        const fixture = setupCalendar()
+        const host = fixture.nativeElement as HTMLElement
+
+        const headers = host.querySelectorAll<HTMLElement>('[data-week-header]')
+        expect(headers.length).toBe(7)
+        expect([...headers].map((el) => el.getAttribute('data-week-header'))).toEqual([
+          '2026-12-06',
+          '2026-12-07',
+          '2026-12-08',
+          '2026-12-09',
+          '2026-12-10',
+          '2026-12-11',
+          '2026-12-12'
+        ])
+        expect(host.querySelector('[data-week-header="2026-12-09"]')?.getAttribute('aria-current')).toBe('date')
+        expect(host.querySelector('[data-week-header="2026-12-06"]')?.getAttribute('aria-current')).toBeNull()
+        expect(host.querySelector('[data-day-overlay="2026-12-09"] .calendar-week__now-line')).not.toBeNull()
+        expect(host.querySelectorAll('.calendar-week__hour-row').length).toBe(24)
+
+        // l10n is not initialized here: `Intl` falls back to the machine locale, so the month name is derived from it
+        const month = new Intl.DateTimeFormat(undefined, { month: 'long' }).format(new Date(2026, 11, 9))
+        const period = host.querySelector('.calendar-toolbar__period')?.textContent ?? ''
+        expect(period.toLocaleLowerCase()).toContain(month.toLocaleLowerCase())
+        expect(period).toMatch(/\b6\b/)
+        expect(period).toMatch(/\b12\b/)
+        expect(period).toContain('2026')
+
+        // Inside the current week (15:12), initial scroll targets the current hour (15 * 48 = 720)
+        const scroller = host.querySelector<HTMLElement>('.calendar-week__scroller')!
+        expect(scroller.scrollTop).toBe(15 * 48)
+
+        // Navigating to another week scrolls to ~07:00 (7 * 48 = 336)
+        state.anchorDate.set(new Date(2026, 11, 20))
+        fixture.detectChanges()
+        expect(scroller.scrollTop).toBe(7 * 48)
+      } finally {
+        vi.useRealTimers()
+      }
+    })
+
+    it('should position a 09:00-10:30 timed event proportionally and clip multi-day timed events per day', () => {
+      withTimeZone('America/Sao_Paulo', () => {
+        state.viewMode.set(CALENDAR_VIEW_MODE.WEEK)
+        state.anchorDate.set(new Date(2026, 11, 9))
+        const morning = makeEvent({
+          id: 101,
+          title: 'Architecture Sync',
+          startAt: new Date(2026, 11, 9, 9, 0).toISOString(),
+          endAt: new Date(2026, 11, 9, 10, 30).toISOString()
+        })
+        const overnight = makeEvent({
+          id: 102,
+          title: 'Deploy Window',
+          startAt: new Date(2026, 11, 9, 22, 0).toISOString(),
+          endAt: new Date(2026, 11, 10, 2, 0).toISOString()
+        })
+        state.events.set([morning, overnight])
+
+        const fixture = setupCalendar()
+        const host = fixture.nativeElement as HTMLElement
+
+        const wedOverlay = host.querySelector<HTMLElement>('[data-day-overlay="2026-12-09"]')!
+        const morningEl = wedOverlay.querySelector<HTMLButtonElement>('[data-event-id="101"]')!
+        // 09:00 = 540 / 1440 = 37.5%; 90min = 90 / 1440 = 6.25%
+        expect(parseFloat(morningEl.style.top)).toBeCloseTo(37.5, 4)
+        expect(parseFloat(morningEl.style.height)).toBeCloseTo(6.25, 4)
+        expect(parseFloat(morningEl.style.width)).toBeCloseTo(100, 4)
+        expect(morningEl.textContent).toContain('Architecture Sync')
+
+        // Overnight clipped on Wednesday (22:00 -> 24:00: top 91.6667%, height 8.3333%) and Thursday (00:00 -> 02:00: top 0%, height 8.3333%)
+        const wedOvernight = wedOverlay.querySelector<HTMLButtonElement>('[data-event-id="102"]')!
+        const thuOvernight = host.querySelector<HTMLButtonElement>('[data-day-overlay="2026-12-10"] [data-event-id="102"]')!
+        expect(parseFloat(wedOvernight.style.top)).toBeCloseTo((22 / 24) * 100, 3)
+        expect(parseFloat(wedOvernight.style.height)).toBeCloseTo((2 / 24) * 100, 3)
+        expect(parseFloat(thuOvernight.style.top)).toBeCloseTo(0, 4)
+        expect(parseFloat(thuOvernight.style.height)).toBeCloseTo((2 / 24) * 100, 3)
+
+        morningEl.click()
+        expect(layout.openDialog).toHaveBeenCalledWith(CalendarEventDialogComponent, 'md', {
+          initialState: { event: morning }
+        })
+      })
+    })
+
+    it('should place overlapping timed events into side-by-side lanes and render all-day events in the top banner with +N overflow', () => {
+      withTimeZone('America/Sao_Paulo', () => {
+        state.viewMode.set(CALENDAR_VIEW_MODE.WEEK)
+        state.anchorDate.set(new Date(2026, 11, 9))
+        state.events.set([
+          makeEvent({
+            id: 201,
+            title: 'Overlap A',
+            startAt: new Date(2026, 11, 9, 9, 0).toISOString(),
+            endAt: new Date(2026, 11, 9, 10, 30).toISOString()
+          }),
+          makeEvent({
+            id: 202,
+            title: 'Overlap B',
+            startAt: new Date(2026, 11, 9, 9, 30).toISOString(),
+            endAt: new Date(2026, 11, 9, 11, 0).toISOString()
+          }),
+          makeEvent({ id: 301, title: 'AllDay 1', allDay: true, startAt: '2026-12-09T00:00:00.000Z', endAt: '2026-12-11T00:00:00.000Z' }),
+          makeEvent({ id: 302, title: 'AllDay 2', allDay: true, startAt: '2026-12-09T00:00:00.000Z', endAt: '2026-12-10T00:00:00.000Z' }),
+          makeEvent({ id: 303, title: 'AllDay 3', allDay: true, startAt: '2026-12-09T00:00:00.000Z', endAt: '2026-12-10T00:00:00.000Z' }),
+          makeEvent({ id: 304, title: 'AllDay 4', allDay: true, startAt: '2026-12-09T00:00:00.000Z', endAt: '2026-12-10T00:00:00.000Z' })
+        ])
+
+        const fixture = setupCalendar()
+        const host = fixture.nativeElement as HTMLElement
+
+        const wedOverlay = host.querySelector<HTMLElement>('[data-day-overlay="2026-12-09"]')!
+        const laneA = wedOverlay.querySelector<HTMLButtonElement>('[data-event-id="201"]')!
+        const laneB = wedOverlay.querySelector<HTMLButtonElement>('[data-event-id="202"]')!
+        expect(parseFloat(laneA.style.left)).toBeCloseTo(0, 4)
+        expect(parseFloat(laneA.style.width)).toBeCloseTo(50, 4)
+        expect(parseFloat(laneB.style.left)).toBeCloseTo(50, 4)
+        expect(parseFloat(laneB.style.width)).toBeCloseTo(50, 4)
+        // All-day events must not appear in the hourly overlay
+        expect(wedOverlay.querySelector('[data-event-id="301"]')).toBeNull()
+
+        const wedAllDay = host.querySelector<HTMLElement>('[data-allday-key="2026-12-09"]')!
+        const thuAllDay = host.querySelector<HTMLElement>('[data-allday-key="2026-12-10"]')!
+        expect(wedAllDay.querySelectorAll('.calendar-chip--all-day').length).toBe(3)
+        expect(thuAllDay.textContent).toContain('AllDay 1')
+
+        const moreBtn = wedAllDay.querySelector<HTMLButtonElement>('.calendar-cell__more')!
+        expect(moreBtn).not.toBeNull()
+        moreBtn.click()
+        expect(layout.openDialog).toHaveBeenCalledWith(CalendarDayEventsDialogComponent, 'md', {
+          initialState: { day: '2026-12-09', canCreate: true }
+        })
+      })
+    })
+
+    it('should open event creation prefilled with day and hour when clicking or pressing Enter on an empty slot', () => {
+      state.viewMode.set(CALENDAR_VIEW_MODE.WEEK)
+      state.anchorDate.set(new Date(2026, 11, 9))
+      const fixture = setupCalendar()
+      const host = fixture.nativeElement as HTMLElement
+
+      const slot = host.querySelector<HTMLElement>('[data-slot-day="2026-12-09"][data-slot-time="14:00"]')!
+      slot.click()
+      expect(layout.openDialog).toHaveBeenCalledWith(CalendarEventDialogComponent, 'md', {
+        initialState: { day: '2026-12-09', time: '14:00', event: null }
+      })
+
+      layout.openDialog.mockClear()
+      const morningSlot = host.querySelector<HTMLElement>('[data-slot-day="2026-12-10"][data-slot-time="09:00"]')!
+      morningSlot.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }))
+      expect(layout.openDialog).toHaveBeenCalledWith(CalendarEventDialogComponent, 'md', {
+        initialState: { day: '2026-12-10', time: '09:00', event: null }
+      })
+
+      // The all-day row presets an all-day event
+      layout.openDialog.mockClear()
+      host.querySelector<HTMLElement>('[data-allday-key="2026-12-11"]')!.click()
+      expect(layout.openDialog).toHaveBeenCalledWith(CalendarEventDialogComponent, 'md', {
+        initialState: { day: '2026-12-11', allDay: true, event: null }
+      })
+
+      // Respects read-only permission
+      layout.openDialog.mockClear()
+      state.calendars.set([{ id: 'personal', scope: 'personal', name: 'Personal', canCreate: false, isManager: false }])
+      fixture.detectChanges()
+      slot.click()
+      expect(layout.openDialog).not.toHaveBeenCalled()
     })
   })
 

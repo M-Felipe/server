@@ -108,6 +108,26 @@ describe('CalendarService', () => {
     expect(completed).toBe(true)
   })
 
+  it('should check the conflicts with a POST body, never with query params', () => {
+    const payload = { startAt: '2026-03-10T12:00:00.000Z', endAt: '2026-03-10T13:00:00.000Z', allDay: false, excludeEventId: 4 }
+    const conflicts = [{ id: 2, title: 'Daily', startAt: '2026-03-10T12:30:00.000Z', endAt: '2026-03-10T12:45:00.000Z', allDay: false }]
+    let result: unknown
+    service.getConflicts(payload).subscribe((r) => (result = r))
+    const req = http.expectOne(`${EVENTS_URL}/conflicts`)
+    expect(req.request.method).toBe('POST')
+    expect(req.request.body).toEqual(payload)
+    expect(req.request.params.keys()).toEqual([])
+    req.flush({ conflicts })
+    expect(result).toEqual({ conflicts })
+  })
+
+  it('should default a missing availability to busy', () => {
+    let result: CalendarEventModel
+    service.getEvent(7).subscribe((r) => (result = r))
+    http.expectOne(`${EVENTS_URL}/7`).flush(makeEventDto({ id: 7, busyStatus: undefined }))
+    expect(result.busyStatus).toBe('busy')
+  })
+
   it('should propagate API errors', () => {
     let status: number
     service.create({ title: 'x', startAt: 'a', endAt: 'b', allDay: false }).subscribe({ error: (e) => (status = e.status) })

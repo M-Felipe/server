@@ -24,6 +24,7 @@ export function makeEventDto(overrides: Partial<CalendarEventDto> = {}): Calenda
     startAt: '2026-03-10T12:00:00.000Z',
     endAt: '2026-03-10T13:00:00.000Z',
     allDay: false,
+    busyStatus: 'busy',
     location: null,
     meetingUrl: null,
     createdAt: '2026-03-01T00:00:00.000Z',

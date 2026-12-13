@@ -17,7 +17,8 @@ const PLAIN_KEYS = [
   'Refresh',
   'Retry',
   'Save',
-  'Today'
+  'Today',
+  'Week'
 ]
 
 const calendarKeys = Object.keys(en).filter((key) => key.startsWith('calendar_'))

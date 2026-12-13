@@ -864,6 +864,11 @@
   "calendar_error_url": "Introduza um link http:// ou https:// válido",
   "calendar_error_range_timed": "O fim deve ser posterior ao início",
   "calendar_error_range_all_day": "A data final não pode ser anterior à data inicial",
+  "calendar_availability": "Disponibilidade",
+  "calendar_busy": "Ocupado",
+  "calendar_free": "Livre",
+  "calendar_conflict_title": "Este horário sobrepõe-se a outros eventos",
+  "calendar_save_anyway": "Guardar mesmo assim",
   "Calendar": "Agenda",
   "Month": "Mês",
   "Week": "Semana",
@@ -885,5 +890,7 @@
   "calendar_open_meeting": "Abrir reunião",
   "calendar_continues": "Continua",
   "calendar_one_event_aria": "{{ count }} evento em {{ date }}",
-  "calendar_events_aria": "{{ count }} eventos em {{ date }}"
+  "calendar_events_aria": "{{ count }} eventos em {{ date }}",
+  "calendar_previous_week": "Semana anterior",
+  "calendar_next_week": "Semana seguinte"
 }

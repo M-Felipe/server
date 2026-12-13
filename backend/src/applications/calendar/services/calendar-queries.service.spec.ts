@@ -1,4 +1,6 @@
-import { CALENDAR_MAX_LIST_RESULTS } from '../constants/calendar.js'
+import type { SQL } from 'drizzle-orm'
+import { MySqlDialect } from 'drizzle-orm/mysql-core'
+import { CALENDAR_MAX_CONFLICT_RESULTS, CALENDAR_MAX_LIST_RESULTS } from '../constants/calendar.js'
 import { CalendarQueries } from './calendar-queries.service.js'
 
 describe(CalendarQueries.name, () => {
@@ -22,6 +24,42 @@ describe(CalendarQueries.name, () => {
       expect(CALENDAR_MAX_LIST_RESULTS).toBe(5000)
       expect(db.limit).toHaveBeenCalledTimes(1)
       expect(db.limit).toHaveBeenCalledWith(CALENDAR_MAX_LIST_RESULTS)
+    })
+  })
+
+  describe('findPersonalConflicts', () => {
+    const from = new Date('2026-03-10T09:00:00Z')
+    const to = new Date('2026-03-10T10:00:00Z')
+
+    // Renders the drizzle condition to check the real SQL; the behaviour against a database is covered by the e2e suite.
+    const renderWhere = async (excludeEventId?: number) => {
+      const db = makeBuilder([])
+      await new CalendarQueries(db as any).findPersonalConflicts(7, from, to, excludeEventId)
+      const { sql, params } = new MySqlDialect().sqlToQuery(db.where.mock.calls[0][0] as SQL)
+      return { db, sql: sql.replaceAll('`calendar_events`.', ''), params }
+    }
+
+    it('should only match busy events of the owner with a half-open overlap', async () => {
+      const { sql, params } = await renderWhere()
+      expect(sql).toBe('(`ownerId` = ? and `busyStatus` = ? and `startAt` < ? and `endAt` > ?)')
+      expect(params).toEqual([7, 'busy', '2026-03-10 10:00:00.000', '2026-03-10 09:00:00.000'])
+    })
+
+    it('should exclude the given event id', async () => {
+      const { sql, params } = await renderWhere(42)
+      expect(sql).toContain('and `id` <> ?')
+      expect(params.at(-1)).toBe(42)
+    })
+
+    it('should return at most 10 conflicts', async () => {
+      const { db } = await renderWhere()
+      expect(CALENDAR_MAX_CONFLICT_RESULTS).toBe(10)
+      expect(db.limit).toHaveBeenCalledWith(CALENDAR_MAX_CONFLICT_RESULTS)
+    })
+
+    it('should select only the fields exposed by a conflict', async () => {
+      const { db } = await renderWhere()
+      expect(Object.keys(db.select.mock.calls[0][0])).toEqual(['id', 'title', 'startAt', 'endAt', 'allDay'])
     })
   })
 

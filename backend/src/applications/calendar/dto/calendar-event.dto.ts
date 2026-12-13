@@ -1,6 +1,6 @@
 import { z } from 'zod'
 import { httpUrlSchema } from '../../../configuration/config.schema.js'
-import { CALENDAR_MAX_WINDOW_DAYS } from '../constants/calendar.js'
+import { CALENDAR_BUSY_STATUS, CALENDAR_MAX_WINDOW_DAYS } from '../constants/calendar.js'
 import { floorUTCDate, MS_PER_DAY, truncateToSeconds } from '../utils/dates.js'
 
 // Exact instant (ISO 8601 with an explicit offset), used as-is for the listing window.
@@ -27,6 +27,21 @@ const hasValidRange = (value: { allDay: boolean; startAt: unknown; endAt: unknow
   return value.allDay ? floorUTCDate(value.endAt).getTime() >= floorUTCDate(value.startAt).getTime() : value.endAt.getTime() > value.startAt.getTime()
 }
 
+const busyStatusSchema = z.enum(CALENDAR_BUSY_STATUS)
+
+// `Intl` also accepts raw offsets (`+02:00`), which are not IANA timezone names.
+const isIanaTimezone = (value: string): boolean => {
+  if (!/^[A-Za-z]/.test(value)) {
+    return false
+  }
+  try {
+    new Intl.DateTimeFormat('en-US', { timeZone: value })
+    return true
+  } catch {
+    return false
+  }
+}
+
 export const createCalendarEventSchema = z
   .object({
     title: z.string().trim().min(1).max(255),
@@ -36,7 +51,11 @@ export const createCalendarEventSchema = z
     startAt: isoDateTimeToDateSchema,
     endAt: isoDateTimeToDateSchema,
     // allDay normalization (inclusive date range) is applied by the manager, not here.
-    allDay: z.boolean().default(false)
+    allDay: z.boolean().default(false),
+    // No default here: it depends on allDay and is resolved by the manager.
+    busyStatus: busyStatusSchema.optional(),
+    // Not persisted: writes the event even if it overlaps other busy events.
+    ignoreConflicts: z.boolean().optional()
   })
   .refine(hasValidRange, {
     message: 'endAt must be after startAt',
@@ -55,13 +74,32 @@ export const updateCalendarEventSchema = z
     meetingUrl: httpUrlSchema.nullish(),
     startAt: isoDateTimeToDateSchema.optional(),
     endAt: isoDateTimeToDateSchema.optional(),
-    allDay: z.boolean().optional()
+    allDay: z.boolean().optional(),
+    busyStatus: busyStatusSchema.optional(),
+    ignoreConflicts: z.boolean().optional()
   })
-  .refine((value) => Object.keys(value).length > 0, {
+  .refine((value) => Object.keys(value).some((key) => key !== 'ignoreConflicts'), {
     message: 'At least one field must be provided'
   })
 
 export type UpdateCalendarEventDto = z.infer<typeof updateCalendarEventSchema>
+
+export const calendarConflictsSchema = z
+  .object({
+    startAt: isoDateTimeToDateSchema,
+    endAt: isoDateTimeToDateSchema,
+    allDay: z.boolean().default(false),
+    busyStatus: busyStatusSchema.optional(),
+    excludeEventId: z.number().int().positive().optional(),
+    // Only validated for now: it will be used once calendars carry a timezone.
+    timezone: z.string().max(64).refine(isIanaTimezone, { message: 'Invalid IANA timezone' }).optional()
+  })
+  .refine(hasValidRange, {
+    message: 'endAt must be after startAt',
+    path: ['endAt']
+  })
+
+export type CalendarConflictsDto = z.infer<typeof calendarConflictsSchema>
 
 export const listCalendarEventsSchema = z
   .object({

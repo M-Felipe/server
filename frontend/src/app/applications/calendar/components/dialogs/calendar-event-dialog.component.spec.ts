@@ -5,6 +5,7 @@ import { BsModalRef } from 'ngx-bootstrap/modal'
 import { Observable, of, Subject, throwError } from 'rxjs'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { LayoutService } from '../../../../layout/layout.service'
+import { CalendarService } from '../../services/calendar.service'
 import { CalendarStateService } from '../../services/calendar-state.service'
 import { makeEvent } from '../../testing/calendar-test.utils'
 import { CalendarEventDeleteDialogComponent } from './calendar-event-delete-dialog.component'
@@ -23,6 +24,10 @@ const state = {
   refresh: vi.fn()
 }
 
+const api = {
+  getConflicts: vi.fn<(...args: unknown[]) => Observable<unknown>>()
+}
+
 const l10nProviders = () =>
   provideL10nTranslation({
     format: 'language',
@@ -35,7 +40,12 @@ const l10nProviders = () =>
 
 function setup<T>(component: new () => T, inputs: Partial<T>): ComponentFixture<T> {
   TestBed.configureTestingModule({
-    providers: [l10nProviders(), { provide: LayoutService, useValue: layout }, { provide: CalendarStateService, useValue: state }]
+    providers: [
+      l10nProviders(),
+      { provide: LayoutService, useValue: layout },
+      { provide: CalendarStateService, useValue: state },
+      { provide: CalendarService, useValue: api }
+    ]
   })
   const fixture = TestBed.createComponent(component)
   Object.assign(fixture.componentInstance as object, inputs)
@@ -63,6 +73,7 @@ const submitButton = (fixture: ComponentFixture<unknown>) => query<HTMLButtonEle
 describe('CalendarEventDialogComponent', () => {
   beforeEach(() => {
     vi.clearAllMocks()
+    api.getConflicts.mockReturnValue(of({ conflicts: [] }))
   })
 
   describe('create mode', () => {
@@ -74,6 +85,24 @@ describe('CalendarEventDialogComponent', () => {
       expect(form.controls.endDate.value).toEqual(new Date(2026, 2, 10))
       expect(fixture.nativeElement.textContent).not.toContain('Delete')
       expect(query(fixture, '#calendar-event-start-time')).not.toBeNull()
+    })
+
+    it('should open on the preselected day and clicked slot time', () => {
+      const fixture = setup(CalendarEventDialogComponent, { day: '2026-03-10', time: '14:00' })
+      const form = fixture.componentInstance['form']
+      expect(form.getRawValue()).toMatchObject({ title: '', allDay: false, startTime: '14:00', endTime: '15:00' })
+      expect(form.controls.startDate.value).toEqual(new Date(2026, 2, 10))
+      expect(form.controls.endDate.value).toEqual(new Date(2026, 2, 10))
+    })
+
+    it('should open as a free all-day event on the preselected day, without time fields', () => {
+      const fixture = setup(CalendarEventDialogComponent, { day: '2026-03-10', allDay: true })
+      const form = fixture.componentInstance['form']
+      expect(form.getRawValue()).toMatchObject({ allDay: true, busyStatus: 'free' })
+      expect(form.controls.startDate.value).toEqual(new Date(2026, 2, 10))
+      expect(form.controls.endDate.value).toEqual(new Date(2026, 2, 10))
+      expect(form.controls.startTime.disabled).toBe(true)
+      expect(query(fixture, '#calendar-event-start-time')).toBeNull()
     })
 
     it('should disable the submit while the title is empty and not call the API', () => {
@@ -101,6 +130,7 @@ describe('CalendarEventDialogComponent', () => {
       expect(state.createEvent).toHaveBeenCalledWith({
         title: 'Planning',
         allDay: false,
+        busyStatus: 'busy',
         startAt: new Date(2026, 2, 10, 9, 0).toISOString(),
         endAt: new Date(2026, 2, 10, 10, 0).toISOString()
       })
@@ -122,6 +152,7 @@ describe('CalendarEventDialogComponent', () => {
       expect(state.createEvent).toHaveBeenCalledWith({
         title: 'Holiday',
         allDay: true,
+        busyStatus: 'free',
         startAt: '2026-03-10T00:00:00.000Z',
         endAt: '2026-03-10T00:00:00.000Z'
       })
@@ -198,6 +229,7 @@ describe('CalendarEventDialogComponent', () => {
       expect(state.createEvent).toHaveBeenCalledWith({
         title: 'Late',
         allDay: true,
+        busyStatus: 'free',
         startAt: '2026-03-10T00:00:00.000Z',
         endAt: '2026-03-10T00:00:00.000Z'
       })
@@ -302,6 +334,7 @@ describe('CalendarEventDialogComponent', () => {
       submit(fixture)
       expect(state.updateEvent).toHaveBeenCalledWith(7, {
         allDay: true,
+        busyStatus: 'free',
         startAt: '2026-03-10T00:00:00.000Z',
         endAt: '2026-03-10T00:00:00.000Z'
       })
@@ -359,6 +392,217 @@ describe('CalendarEventDialogComponent', () => {
       deleted.next()
       expect(layout.closeDialog).toHaveBeenCalledTimes(1)
     })
+  })
+})
+
+describe('CalendarEventDialogComponent availability and conflicts', () => {
+  const conflict = (id: number, overrides: Record<string, unknown> = {}) => ({
+    id,
+    title: `Busy slot ${id}`,
+    startAt: new Date(2026, 2, 10, 9, 30).toISOString(),
+    endAt: new Date(2026, 2, 10, 10, 30).toISOString(),
+    allDay: false,
+    ...overrides
+  })
+  const conflictError = (conflicts = [conflict(1)]) => new HttpErrorResponse({ status: 409, error: { code: 'CALENDAR_CONFLICT_WARNING', conflicts } })
+
+  const busySwitch = (fixture: ComponentFixture<unknown>) => query<HTMLInputElement>(fixture, '#calendar-event-busy')
+  const click = (fixture: ComponentFixture<unknown>, selector: string) => {
+    query<HTMLInputElement>(fixture, selector).click()
+    fixture.detectChanges()
+  }
+  const card = (fixture: ComponentFixture<unknown>) => query(fixture, '.calendar-event-conflicts .alert-warning')
+
+  const create = () => {
+    const fixture = setup(CalendarEventDialogComponent, { day: '2026-03-10' })
+    type(fixture, '#calendar-event-title', 'Planning')
+    return fixture
+  }
+  const edit = (overrides: Parameters<typeof makeEvent>[0] = {}) =>
+    setup(CalendarEventDialogComponent, {
+      event: makeEvent({
+        id: 7,
+        title: 'Planning',
+        startAt: new Date(2026, 2, 10, 9, 0).toISOString(),
+        endAt: new Date(2026, 2, 10, 10, 0).toISOString(),
+        ...overrides
+      })
+    })
+
+  beforeEach(() => {
+    vi.clearAllMocks()
+    api.getConflicts.mockReturnValue(of({ conflicts: [] }))
+    state.createEvent.mockReturnValue(of(makeEvent()))
+    state.updateEvent.mockReturnValue(of(makeEvent()))
+  })
+
+  it('should default to busy, to free when all-day, and keep the later choice of the user', () => {
+    const fixture = create()
+    const form = fixture.componentInstance['form']
+    expect(busySwitch(fixture).checked).toBe(true)
+    click(fixture, '#calendar-event-all-day')
+    expect(form.controls.busyStatus.value).toBe('free')
+    expect(busySwitch(fixture).checked).toBe(false)
+    click(fixture, '#calendar-event-busy')
+    expect(form.controls.busyStatus.value).toBe('busy')
+    click(fixture, '#calendar-event-all-day')
+    expect(form.controls.busyStatus.value).toBe('busy')
+  })
+
+  it('should restore the stored availability when the all-day switch is reverted on an edition', () => {
+    const fixture = edit({ busyStatus: 'free' })
+    click(fixture, '#calendar-event-all-day')
+    click(fixture, '#calendar-event-all-day')
+    expect(busySwitch(fixture).checked).toBe(false)
+    expect(submitButton(fixture).disabled).toBe(true)
+  })
+
+  it('should describe the availability next to the switch', () => {
+    const fixture = create()
+    const description = () => query(fixture, `#${busySwitch(fixture).getAttribute('aria-describedby')}`).textContent
+    expect(description()).toContain('calendar_busy')
+    click(fixture, '#calendar-event-busy')
+    expect(description()).toContain('calendar_free')
+  })
+
+  it('should not check the conflicts of a free event', () => {
+    const fixture = create()
+    click(fixture, '#calendar-event-busy')
+    submit(fixture)
+    expect(api.getConflicts).not.toHaveBeenCalled()
+    expect(state.createEvent).toHaveBeenCalledWith(expect.objectContaining({ busyStatus: 'free' }))
+  })
+
+  it('should not check the conflicts when only the title of an event changes', () => {
+    const fixture = edit()
+    type(fixture, '#calendar-event-title', 'Retro')
+    submit(fixture)
+    expect(api.getConflicts).not.toHaveBeenCalled()
+    expect(state.updateEvent).toHaveBeenCalledWith(7, { title: 'Retro' })
+  })
+
+  it('should show the conflicts and send nothing on the first submit', () => {
+    const conflicts = [conflict(1), conflict(2, { title: '', allDay: true }), ...[3, 4, 5, 6, 7].map((id) => conflict(id))]
+    api.getConflicts.mockReturnValue(of({ conflicts }))
+    const fixture = create()
+    const region = query(fixture, '.calendar-event-conflicts')
+    // the live region exists before its content, otherwise it is not announced
+    expect(region.getAttribute('role')).toBe('status')
+    expect(region.getAttribute('aria-live')).toBe('polite')
+    submit(fixture)
+
+    expect(state.createEvent).not.toHaveBeenCalled()
+    expect(layout.closeDialog).not.toHaveBeenCalled()
+    const items = [...card(fixture).querySelectorAll('li')]
+    expect(items).toHaveLength(5)
+    expect(items[0].textContent).toContain('Busy slot 1')
+    expect(items[0].textContent).toContain('2026')
+    expect(items[0].textContent).not.toContain('calendar_all_day')
+    // a conflict without title is only reported as busy
+    expect(items[1].textContent).toContain('calendar_busy')
+    expect(items[1].textContent).toContain('calendar_all_day')
+    expect(card(fixture).textContent).toContain('calendar_more_events')
+    expect(submitButton(fixture).textContent).toContain('calendar_save_anyway')
+    expect(submitButton(fixture).disabled).toBe(false)
+  })
+
+  it('should send ignoreConflicts on the second submit', () => {
+    api.getConflicts.mockReturnValue(of({ conflicts: [conflict(1)] }))
+    const fixture = create()
+    submit(fixture)
+    type(fixture, '#calendar-event-title', 'Retro')
+    submit(fixture)
+    expect(api.getConflicts).toHaveBeenCalledTimes(1)
+    expect(state.createEvent).toHaveBeenCalledTimes(1)
+    expect(state.createEvent).toHaveBeenCalledWith(expect.objectContaining({ title: 'Retro', ignoreConflicts: true }))
+    expect(layout.closeDialog).toHaveBeenCalledTimes(1)
+  })
+
+  it('should exclude the edited event from the check and confirm the update', () => {
+    api.getConflicts.mockReturnValue(of({ conflicts: [conflict(1)] }))
+    const fixture = edit()
+    type(fixture, '#calendar-event-end-time', '10:30')
+    submit(fixture)
+    expect(api.getConflicts).toHaveBeenCalledWith(expect.objectContaining({ excludeEventId: 7 }))
+    expect(state.updateEvent).not.toHaveBeenCalled()
+    submit(fixture)
+    expect(state.updateEvent).toHaveBeenCalledWith(7, expect.objectContaining({ ignoreConflicts: true }))
+  })
+
+  it.each([
+    ['the time', (fixture: ComponentFixture<unknown>) => type(fixture, '#calendar-event-end-time', '11:00')],
+    ['the all-day switch', (fixture: ComponentFixture<unknown>) => click(fixture, '#calendar-event-all-day')],
+    ['the availability', (fixture: ComponentFixture<unknown>) => click(fixture, '#calendar-event-busy')]
+  ])('should forget the conflicts when the user changes %s', (_field, change) => {
+    api.getConflicts.mockReturnValue(of({ conflicts: [conflict(1)] }))
+    const fixture = create()
+    submit(fixture)
+    expect(card(fixture)).not.toBeNull()
+    change(fixture)
+    expect(card(fixture)).toBeNull()
+    expect(submitButton(fixture).textContent).toContain('calendar_create_event')
+  })
+
+  it('should show the card of a 409 from the server, without any toast, and allow to override it', () => {
+    state.createEvent.mockReturnValueOnce(throwError(() => conflictError()))
+    const fixture = create()
+    submit(fixture)
+    expect(card(fixture).textContent).toContain('Busy slot 1')
+    expect(layout.sendNotification).not.toHaveBeenCalled()
+    expect(layout.closeDialog).not.toHaveBeenCalled()
+    expect(submitButton(fixture).disabled).toBe(false)
+    submit(fixture)
+    expect(state.createEvent).toHaveBeenLastCalledWith(expect.objectContaining({ ignoreConflicts: true }))
+    expect(layout.closeDialog).toHaveBeenCalledTimes(1)
+  })
+
+  it('should report another 409 as an error', () => {
+    state.createEvent.mockReturnValue(throwError(() => new HttpErrorResponse({ status: 409, error: { message: 'other' } })))
+    const fixture = create()
+    submit(fixture)
+    expect(card(fixture)).toBeNull()
+    expect(layout.sendNotification).toHaveBeenCalledWith('error', 'calendar_error_create', 'Planning', expect.any(HttpErrorResponse))
+  })
+
+  it('should still save when the check fails: the server has the last word', () => {
+    api.getConflicts.mockReturnValue(throwError(() => new HttpErrorResponse({ status: 500 })))
+    const fixture = create()
+    submit(fixture)
+    expect(state.createEvent).toHaveBeenCalledTimes(1)
+    expect(state.createEvent.mock.calls[0][0]).not.toHaveProperty('ignoreConflicts')
+  })
+
+  it('should not check or submit twice while the check is pending', () => {
+    api.getConflicts.mockReturnValue(new Subject<unknown>())
+    const fixture = create()
+    submit(fixture)
+    submit(fixture)
+    expect(api.getConflicts).toHaveBeenCalledTimes(1)
+    expect(submitButton(fixture).disabled).toBe(true)
+    expect(state.createEvent).not.toHaveBeenCalled()
+  })
+
+  it('should drop the answer of a check for a slot the user has changed meanwhile', () => {
+    const pending = new Subject<unknown>()
+    api.getConflicts.mockReturnValue(pending)
+    const fixture = create()
+    submit(fixture)
+    type(fixture, '#calendar-event-end-time', '11:00')
+    pending.next({ conflicts: [] })
+    fixture.detectChanges()
+    expect(state.createEvent).not.toHaveBeenCalled()
+    expect(card(fixture)).toBeNull()
+    expect(submitButton(fixture).disabled).toBe(false)
+  })
+
+  it('should not write anything when the dialog is closed during the check', () => {
+    const pending = new Subject<unknown>()
+    api.getConflicts.mockReturnValue(pending)
+    const fixture = create()
+    submit(fixture)
+    fixture.destroy()
+    pending.next({ conflicts: [] })
+    expect(state.createEvent).not.toHaveBeenCalled()
   })
 })
 

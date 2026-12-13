@@ -1,7 +1,28 @@
-import { CALENDAR_DAYS_PER_WEEK, CALENDAR_GRID_WEEKS } from '../calendar.constants'
+import {
+  CALENDAR_DAYS_PER_WEEK,
+  CALENDAR_GRID_WEEKS,
+  CALENDAR_HOURS_PER_DAY,
+  CALENDAR_MINUTES_PER_DAY,
+  CALENDAR_WEEK_DEFAULT_SCROLL_HOUR,
+  CALENDAR_WEEK_MIN_EVENT_MINUTES
+} from '../calendar.constants'
 import type { CalendarDayKey, CalendarGridCell } from '../interfaces/calendar.interface'
 import type { CalendarEventModel } from '../models/calendar-event.model'
-import { dayKeyOfLocalDate, dayKeyToLocalDate, formatDayLong, formatTime, getMonthGrid, isSameLocalDay } from './calendar-date.utils'
+import {
+  addLocalDays,
+  dayKeyOfLocalDate,
+  dayKeyToLocalDate,
+  formatDayLong,
+  formatHourLabel,
+  formatTime,
+  formatWeekdayShort,
+  getMonthGrid,
+  getVisibleRange,
+  getWeekDays,
+  hourToTimeKey,
+  isSameLocalDay,
+  startOfLocalDay
+} from './calendar-date.utils'
 
 export const CALENDAR_DESKTOP_MAX_CHIPS = 3
 export const CALENDAR_MOBILE_MAX_CHIPS = 2
@@ -30,6 +51,38 @@ export interface CalendarListDayGroup {
   isToday: boolean
   label: string
   items: CalendarDayEventDisplay[]
+}
+
+export interface CalendarWeekHourSlot {
+  hour: number
+  timeKey: string
+  label: string
+}
+
+export interface CalendarWeekTimedEventLayout {
+  event: CalendarEventModel
+  timeLabel: string
+  continuesBefore: boolean
+  continuesAfter: boolean
+  startMinutes: number
+  endMinutes: number
+  topPercent: number
+  heightPercent: number
+  laneIndex: number
+  laneCount: number
+  leftPercent: number
+  widthPercent: number
+}
+
+export interface CalendarWeekDayColumn {
+  cell: CalendarGridCell
+  weekdayShort: string
+  ariaLabel: string
+  allDayEvents: CalendarDayEventDisplay[]
+  visibleAllDayEvents: CalendarDayEventDisplay[]
+  hiddenAllDayCount: number
+  timedEvents: CalendarWeekTimedEventLayout[]
+  totalEventCount: number
 }
 
 export function resolveIntlLocale(language: string | null | undefined): string | undefined {
@@ -197,4 +250,154 @@ export function buildMonthDayGroups(
   }
 
   return groups
+}
+
+export function buildWeekHourSlots(locale?: string): CalendarWeekHourSlot[] {
+  return Array.from({ length: CALENDAR_HOURS_PER_DAY }, (_, hour) => ({
+    hour,
+    timeKey: hourToTimeKey(hour),
+    label: formatHourLabel(hour, locale)
+  }))
+}
+
+interface RawTimedSegment {
+  event: CalendarEventModel
+  timeLabel: string
+  continuesBefore: boolean
+  continuesAfter: boolean
+  startMinutes: number
+  endMinutes: number
+  visualStart: number
+  visualEnd: number
+  laneIndex: number
+}
+
+function finalizeTimedCluster(cluster: RawTimedSegment[], laneCount: number): CalendarWeekTimedEventLayout[] {
+  return cluster.map((item) => ({
+    event: item.event,
+    timeLabel: item.timeLabel,
+    continuesBefore: item.continuesBefore,
+    continuesAfter: item.continuesAfter,
+    startMinutes: item.startMinutes,
+    endMinutes: item.endMinutes,
+    topPercent: (item.visualStart / CALENDAR_MINUTES_PER_DAY) * 100,
+    heightPercent: ((item.visualEnd - item.visualStart) / CALENDAR_MINUTES_PER_DAY) * 100,
+    laneIndex: item.laneIndex,
+    laneCount,
+    leftPercent: (item.laneIndex / laneCount) * 100,
+    widthPercent: 100 / laneCount
+  }))
+}
+
+/*
+  Clips timed events to the local day `[00:00, 24:00]` using wall-clock minutes so DST days stay aligned with the 24-hour ruler,
+  enforces a minimum visible height (`CALENDAR_WEEK_MIN_EVENT_MINUTES`), and packs overlapping events into side-by-side lanes.
+*/
+export function layoutWeekDayTimedEvents(
+  dayDate: Date,
+  dayKey: CalendarDayKey,
+  events: readonly CalendarEventModel[],
+  locale?: string
+): CalendarWeekTimedEventLayout[] {
+  const dayStart = startOfLocalDay(dayDate)
+  const dayEnd = addLocalDays(dayStart, 1)
+
+  const segments: RawTimedSegment[] = events
+    .filter((event) => !event.allDay && event.spansDay(dayKey))
+    .map((event) => {
+      const display = buildDayEventDisplay(event, dayKey, locale)
+      const startMinutes =
+        event.startAt <= dayStart ? 0 : event.startAt.getHours() * 60 + event.startAt.getMinutes() + event.startAt.getSeconds() / 60
+      const endMinutes =
+        event.endAt >= dayEnd ? CALENDAR_MINUTES_PER_DAY : event.endAt.getHours() * 60 + event.endAt.getMinutes() + event.endAt.getSeconds() / 60
+      const clampedStart = Math.max(0, Math.min(CALENDAR_MINUTES_PER_DAY, startMinutes))
+      const clampedEnd = Math.max(clampedStart, Math.min(CALENDAR_MINUTES_PER_DAY, endMinutes))
+      const visualEnd = Math.min(CALENDAR_MINUTES_PER_DAY, Math.max(clampedEnd, clampedStart + CALENDAR_WEEK_MIN_EVENT_MINUTES))
+      const visualStart = Math.max(0, Math.min(clampedStart, visualEnd - CALENDAR_WEEK_MIN_EVENT_MINUTES))
+
+      return {
+        event,
+        timeLabel: display.timeLabel ?? display.multiDayRangeLabel ?? '',
+        continuesBefore: display.continuesBefore,
+        continuesAfter: display.continuesAfter,
+        startMinutes: clampedStart,
+        endMinutes: clampedEnd,
+        visualStart,
+        visualEnd,
+        laneIndex: 0
+      }
+    })
+    .sort(
+      (a, b) =>
+        a.visualStart - b.visualStart ||
+        b.visualEnd - b.visualStart - (a.visualEnd - a.visualStart) ||
+        a.event.startAt.getTime() - b.event.startAt.getTime() ||
+        a.event.id - b.event.id
+    )
+
+  const layouts: CalendarWeekTimedEventLayout[] = []
+  let cluster: RawTimedSegment[] = []
+  let clusterMaxEnd = -1
+  let laneEnds: number[] = []
+
+  const flushCluster = () => {
+    if (!cluster.length) return
+    layouts.push(...finalizeTimedCluster(cluster, Math.max(1, laneEnds.length)))
+    cluster = []
+    clusterMaxEnd = -1
+    laneEnds = []
+  }
+
+  for (const segment of segments) {
+    if (cluster.length > 0 && segment.visualStart >= clusterMaxEnd) {
+      flushCluster()
+    }
+    let assignedLane = laneEnds.findIndex((end) => end <= segment.visualStart)
+    if (assignedLane === -1) {
+      assignedLane = laneEnds.length
+      laneEnds.push(segment.visualEnd)
+    } else {
+      laneEnds[assignedLane] = segment.visualEnd
+    }
+    segment.laneIndex = assignedLane
+    cluster.push(segment)
+    clusterMaxEnd = Math.max(clusterMaxEnd, segment.visualEnd)
+  }
+  flushCluster()
+
+  return layouts
+}
+
+export function buildWeekColumns(
+  anchorDate: Date,
+  events: readonly CalendarEventModel[],
+  maxVisibleAllDay: number,
+  locale?: string,
+  today: Date = new Date()
+): CalendarWeekDayColumn[] {
+  const cells = getWeekDays(anchorDate, today)
+  return cells.map((cell) => {
+    const allDayEvents = sortEventsForDay(events.filter((event) => event.allDay && event.spansDay(cell.dayKey))).map((event) =>
+      buildDayEventDisplay(event, cell.dayKey, locale)
+    )
+    const visibleAllDayEvents = allDayEvents.slice(0, maxVisibleAllDay)
+    const hiddenAllDayCount = Math.max(0, allDayEvents.length - visibleAllDayEvents.length)
+    const timedEvents = layoutWeekDayTimedEvents(cell.date, cell.dayKey, events, locale)
+
+    return {
+      cell,
+      weekdayShort: formatWeekdayShort(cell.date, locale),
+      ariaLabel: formatDayLong(cell.date, locale),
+      allDayEvents,
+      visibleAllDayEvents,
+      hiddenAllDayCount,
+      timedEvents,
+      totalEventCount: allDayEvents.length + timedEvents.length
+    }
+  })
+}
+
+export function getWeekInitialScrollHour(anchorDate: Date, now: Date = new Date()): number {
+  const { start, end } = getVisibleRange('week', anchorDate)
+  return now >= start && now < end ? now.getHours() : CALENDAR_WEEK_DEFAULT_SCROLL_HOUR
 }

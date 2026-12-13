@@ -44,6 +44,23 @@
         </div>
       </div>
 
+      <div class="col-12">
+        <div class="form-check form-switch">
+          <input id="calendar-event-busy"
+                 class="form-check-input"
+                 type="checkbox"
+                 role="switch"
+                 aria-describedby="calendar-event-availability"
+                 [checked]="form.controls.busyStatus.value === busyStatus.BUSY"
+                 (change)="onBusyChange($event)">
+          <label class="form-check-label" for="calendar-event-busy" l10nTranslate>calendar_busy</label>
+        </div>
+        <div id="calendar-event-availability" class="small">
+          <span l10nTranslate>calendar_availability</span>:
+          <span>{{ (form.controls.busyStatus.value === busyStatus.BUSY ? 'calendar_busy' : 'calendar_free') | translate:locale.language }}</span>
+        </div>
+      </div>
+
       <div class="col-12 col-md-6">
         <fieldset>
           <legend class="form-label fs-6 float-none w-auto mb-1" l10nTranslate>calendar_start</legend>
@@ -187,6 +204,31 @@
         }
       </div>
     </div>
+
+    <!-- Always rendered: a live region only announces what is inserted into it -->
+    <div class="calendar-event-conflicts" role="status" aria-live="polite">
+      @if (conflicts().length) {
+        <div class="alert alert-warning mt-3 mb-0">
+          <div class="fw-bold" l10nTranslate>calendar_conflict_title</div>
+          <ul class="list-unstyled mb-0">
+            @for (item of conflicts(); track item.id) {
+              <li class="mt-2 text-break">
+                <div>{{ item.title || ('calendar_busy' | translate:locale.language) }}</div>
+                <div class="small">
+                  <span>{{ item.period }}</span>
+                  @if (item.allDay) {
+                    <span class="badge bg-secondary ms-2" l10nTranslate>calendar_all_day</span>
+                  }
+                </div>
+              </li>
+            }
+          </ul>
+          @if (hiddenConflicts()) {
+            <div class="small mt-2">{{ 'calendar_more_events' | translate:locale.language:{ count: hiddenConflicts() } }}</div>
+          }
+        </div>
+      }
+    </div>
   </form>
 </div>
 <div class="modal-footer">
@@ -201,6 +243,6 @@
     @if (submitting()) {
       <span class="spinner-border spinner-border-sm" aria-hidden="true"></span>
     }
-    <span l10nTranslate>{{ isEdit ? 'Save' : 'calendar_create_event' }}</span>
+    <span l10nTranslate>{{ conflicts().length ? 'calendar_save_anyway' : isEdit ? 'Save' : 'calendar_create_event' }}</span>
   </button>
 </div>

@@ -1,9 +1,10 @@
 import { Inject, Injectable } from '@nestjs/common'
-import { and, asc, eq, gt, lt } from 'drizzle-orm'
+import { and, asc, eq, gt, lt, ne } from 'drizzle-orm'
 import { DB_TOKEN_PROVIDER } from '../../../infrastructure/database/constants.js'
 import type { DBSchema } from '../../../infrastructure/database/interfaces/database.interface.js'
 import { dbCheckAffectedRows, dbGetInsertedId } from '../../../infrastructure/database/utils.js'
-import { CALENDAR_MAX_LIST_RESULTS } from '../constants/calendar.js'
+import { CALENDAR_BUSY_STATUS, CALENDAR_MAX_CONFLICT_RESULTS, CALENDAR_MAX_LIST_RESULTS } from '../constants/calendar.js'
+import type { CalendarConflict } from '../interfaces/calendar-event-props.interface.js'
 import type { CalendarEvent } from '../schemas/calendar-event.interface.js'
 import { calendarEvents } from '../schemas/calendar-events.schema.js'
 
@@ -28,6 +29,30 @@ export class CalendarQueries {
       .where(and(eq(calendarEvents.ownerId, ownerId), lt(calendarEvents.startAt, to), gt(calendarEvents.endAt, from)))
       .orderBy(asc(calendarEvents.startAt), asc(calendarEvents.id))
       .limit(CALENDAR_MAX_LIST_RESULTS)
+  }
+
+  findPersonalConflicts(ownerId: number, from: Date, to: Date, excludeEventId?: number): Promise<CalendarConflict[]> {
+    /* Half-open overlap: events that only touch the range (one ends when the other starts) do not conflict. */
+    return this.db
+      .select({
+        id: calendarEvents.id,
+        title: calendarEvents.title,
+        startAt: calendarEvents.startAt,
+        endAt: calendarEvents.endAt,
+        allDay: calendarEvents.allDay
+      })
+      .from(calendarEvents)
+      .where(
+        and(
+          eq(calendarEvents.ownerId, ownerId),
+          eq(calendarEvents.busyStatus, CALENDAR_BUSY_STATUS.BUSY),
+          lt(calendarEvents.startAt, to),
+          gt(calendarEvents.endAt, from),
+          excludeEventId === undefined ? undefined : ne(calendarEvents.id, excludeEventId)
+        )
+      )
+      .orderBy(asc(calendarEvents.startAt), asc(calendarEvents.id))
+      .limit(CALENDAR_MAX_CONFLICT_RESULTS)
   }
 
   async create(values: typeof calendarEvents.$inferInsert): Promise<CalendarEvent> {
