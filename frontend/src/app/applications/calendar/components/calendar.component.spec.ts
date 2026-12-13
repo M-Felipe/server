@@ -1,7 +1,9 @@
+import { HttpErrorResponse } from '@angular/common/http'
 import { signal } from '@angular/core'
 import { ComponentFixture, TestBed } from '@angular/core/testing'
+import { ActivatedRoute, convertToParamMap, ParamMap, Router } from '@angular/router'
 import { provideL10nTranslation } from 'angular-l10n'
-import { BehaviorSubject } from 'rxjs'
+import { BehaviorSubject, of, throwError } from 'rxjs'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { LayoutService } from '../../../layout/layout.service'
 import { NavbarSearchService } from '../../../layout/navbar/services/navbar-search.service'
@@ -9,6 +11,7 @@ import { UserService } from '../../users/user.service'
 import { CALENDAR_ICON, CALENDAR_PATH, CALENDAR_TITLE, CALENDAR_VIEW_MODE } from '../calendar.constants'
 import type { CalendarSource, CalendarViewMode } from '../interfaces/calendar.interface'
 import type { CalendarEventModel } from '../models/calendar-event.model'
+import { CalendarService } from '../services/calendar.service'
 import { CalendarStateService } from '../services/calendar-state.service'
 import { makeCollaborativeSource, makeEvent, makePersonalSource, makePreferences, withTimeZone } from '../testing/calendar-test.utils'
 import { CalendarComponent } from './calendar.component'
@@ -51,13 +54,19 @@ function createMockState() {
     previous: vi.fn(),
     next: vi.fn(),
     refresh: vi.fn(),
-    ensureLoaded: vi.fn()
+    ensureLoaded: vi.fn(),
+    refreshAndWaitSources: vi.fn(() => of(undefined)),
+    setAnchor: vi.fn(),
+    toggleSource: vi.fn(() => of(undefined))
   }
 }
 
 describe('CalendarComponent & views', () => {
   let state: ReturnType<typeof createMockState>
   let viewFilter: ReturnType<typeof signal<string>>
+  let queryParams: BehaviorSubject<ParamMap>
+  let router: { navigate: ReturnType<typeof vi.fn> }
+  let api: { getEvent: ReturnType<typeof vi.fn> }
   let layout: {
     resizeEvent: BehaviorSubject<void | null>
     setBreadcrumbIcon: ReturnType<typeof vi.fn>
@@ -65,18 +74,23 @@ describe('CalendarComponent & views', () => {
     openDialog: ReturnType<typeof vi.fn>
     closeDialog: ReturnType<typeof vi.fn>
     openUrl: ReturnType<typeof vi.fn>
+    sendNotification: ReturnType<typeof vi.fn>
   }
 
   beforeEach(() => {
     state = createMockState()
     viewFilter = signal('')
+    queryParams = new BehaviorSubject(convertToParamMap({}))
+    router = { navigate: vi.fn(() => Promise.resolve(true)) }
+    api = { getEvent: vi.fn() }
     layout = {
       resizeEvent: new BehaviorSubject<void | null>(null),
       setBreadcrumbIcon: vi.fn(),
       setBreadcrumbNav: vi.fn(),
       openDialog: vi.fn(),
       closeDialog: vi.fn(),
-      openUrl: vi.fn()
+      openUrl: vi.fn(),
+      sendNotification: vi.fn()
     }
   })
 
@@ -86,6 +100,9 @@ describe('CalendarComponent & views', () => {
         { provide: UserService, useValue: { userHavePermission: () => false } },
         l10nProviders(),
         { provide: CalendarStateService, useValue: state },
+        { provide: CalendarService, useValue: api },
+        { provide: ActivatedRoute, useValue: { queryParamMap: queryParams } },
+        { provide: Router, useValue: router },
         { provide: LayoutService, useValue: layout },
         { provide: NavbarSearchService, useValue: { viewFilter } }
       ]
@@ -94,6 +111,105 @@ describe('CalendarComponent & views', () => {
     fixture.detectChanges()
     return fixture
   }
+
+  describe('deep link', () => {
+    const CLEARED = [[], expect.objectContaining({ queryParams: { calendarId: null, eventId: null, date: null }, replaceUrl: true })] as const
+    const follow = (params: Record<string, string>) => queryParams.next(convertToParamMap(params))
+    const teamEvent = (overrides: Parameters<typeof makeEvent>[0] = {}) =>
+      makeEvent({
+        id: 12,
+        calendarId: 3,
+        scope: 'collaborative',
+        startAt: new Date(2026, 4, 20, 9, 0).toISOString(),
+        endAt: new Date(2026, 4, 20, 10, 0).toISOString(),
+        ...overrides
+      })
+    const hiddenTeam = () => makeCollaborativeSource(3, { preferences: makePreferences({ visibleInOverlay: false }) })
+
+    it('should leave a url without parameters alone', () => {
+      setupCalendar()
+      expect(state.refreshAndWaitSources).not.toHaveBeenCalled()
+      expect(router.navigate).not.toHaveBeenCalled()
+    })
+
+    it('should show the day and the hidden calendar of a link, then clear it', () => {
+      state.calendars.set([makePersonalSource(), hiddenTeam()])
+      follow({ calendarId: '3', date: '2026-05-20' })
+      setupCalendar()
+      expect(state.setAnchor).toHaveBeenCalledWith(new Date(2026, 4, 20))
+      expect(state.toggleSource).toHaveBeenCalledWith('cal:3', true)
+      expect(api.getEvent).not.toHaveBeenCalled()
+      expect(layout.openDialog).not.toHaveBeenCalled()
+      expect(router.navigate).toHaveBeenCalledWith(...CLEARED)
+    })
+
+    it('should not write the preference of a calendar already displayed', () => {
+      state.calendars.set([makePersonalSource(), makeCollaborativeSource(3)])
+      follow({ calendarId: '3' })
+      setupCalendar()
+      expect(state.toggleSource).not.toHaveBeenCalled()
+    })
+
+    it('should open the linked event in edition on its own day', () => {
+      state.calendars.set([makePersonalSource(), hiddenTeam()])
+      const event = teamEvent()
+      api.getEvent.mockReturnValue(of(event))
+      // the date of the link is the one of the time zone of the calendar: the start of the event wins
+      follow({ calendarId: '3', eventId: '12', date: '2026-05-21' })
+      setupCalendar()
+      expect(api.getEvent).toHaveBeenCalledWith(12)
+      expect(state.setAnchor).toHaveBeenLastCalledWith(event.startAt)
+      expect(state.toggleSource).toHaveBeenCalledWith('cal:3', true)
+      expect(layout.openDialog).toHaveBeenCalledWith(CalendarEventDialogComponent, 'md', { initialState: { event } })
+      expect(router.navigate).toHaveBeenCalledWith(...CLEARED)
+    })
+
+    it('should anchor an all-day event on its civil day', () => {
+      api.getEvent.mockReturnValue(of(teamEvent({ allDay: true, startAt: '2026-05-20T00:00:00.000Z', endAt: '2026-05-21T00:00:00.000Z' })))
+      follow({ eventId: '12' })
+      withTimeZone('America/Sao_Paulo', () => {
+        setupCalendar()
+        expect(state.setAnchor).toHaveBeenLastCalledWith(new Date(2026, 4, 20))
+      })
+    })
+
+    it('should only show an event the user cannot edit', () => {
+      api.getEvent.mockReturnValue(of(teamEvent({ canEdit: false })))
+      follow({ eventId: '12' })
+      setupCalendar()
+      expect(layout.openDialog).not.toHaveBeenCalled()
+      expect(state.setAnchor).toHaveBeenCalled()
+    })
+
+    it.each([
+      [404, 'calendar_event_not_found'],
+      [500, 'calendar_error_load']
+    ])('should report a %s on the event and still show the calendar', (status, message) => {
+      state.calendars.set([makePersonalSource(), hiddenTeam()])
+      api.getEvent.mockReturnValue(throwError(() => new HttpErrorResponse({ status })))
+      follow({ calendarId: '3', eventId: '12', date: '2026-05-20' })
+      setupCalendar()
+      expect(layout.sendNotification).toHaveBeenCalledWith('error', CALENDAR_TITLE, message)
+      expect(state.toggleSource).toHaveBeenCalledWith('cal:3', true)
+      expect(layout.openDialog).not.toHaveBeenCalled()
+      expect(router.navigate).toHaveBeenCalledWith(...CLEARED)
+    })
+
+    it('should only clear invalid values', () => {
+      follow({ calendarId: 'abc', eventId: '-1', date: '2026-02-30' })
+      setupCalendar()
+      expect(state.setAnchor).not.toHaveBeenCalled()
+      expect(api.getEvent).not.toHaveBeenCalled()
+      expect(router.navigate).toHaveBeenCalledWith(...CLEARED)
+    })
+
+    it('should follow a link received while the screen is displayed', () => {
+      api.getEvent.mockReturnValue(of(teamEvent()))
+      setupCalendar()
+      follow({ eventId: '12' })
+      expect(layout.openDialog).toHaveBeenCalledTimes(1)
+    })
+  })
 
   describe('shell and toolbar', () => {
     it('should configure the breadcrumb and wire toolbar navigation and view switch', () => {

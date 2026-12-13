@@ -148,8 +148,10 @@ export class CalendarService {
     return this.http.patch<CalendarEventDto>(this.eventUrl(id), payload).pipe(map((e) => new CalendarEventModel(e)))
   }
 
-  delete(id: number): Observable<void> {
-    return this.http.delete<void>(this.eventUrl(id))
+  // `notifyMembers`: collaborative calendars only, same meaning as in the body of a creation or an update
+  delete(id: number, notifyMembers?: boolean): Observable<void> {
+    const params = notifyMembers === undefined ? undefined : new HttpParams().set('notifyMembers', notifyMembers)
+    return this.http.delete<void>(this.eventUrl(id), { params })
   }
 
   private calendarUrl(id: number): string {

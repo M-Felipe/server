@@ -239,6 +239,13 @@
       </div>
     </div>
 
+    @if (isCollaborative) {
+      <div class="form-check mt-3">
+        <input id="calendar-event-notify" class="form-check-input" type="checkbox" [formControl]="notifyMembers">
+        <label class="form-check-label" for="calendar-event-notify" l10nTranslate>calendar_notify_members</label>
+      </div>
+    }
+
     <!-- Always rendered: a live region only announces what is inserted into it -->
     <div class="calendar-event-conflicts" role="status" aria-live="polite">
       @if (blocked() || conflicts().length) {

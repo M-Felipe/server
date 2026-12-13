@@ -19,6 +19,7 @@ import type { UserMailNotification } from '../interfaces/user-mail-notification.
 import {
   auth2FaMail,
   authLockedMail,
+  calendarMail,
   commentMail,
   linkMail,
   requestUnlockMail,
@@ -127,6 +128,8 @@ export class NotificationsManager {
           publicUrl: this.publicUrl,
           author: notification.options.author
         })
+      case NOTIFICATION_APP.CALENDAR:
+        return calendarMail(language, notification, { publicUrl: this.publicUrl, author: notification.options.author })
       case NOTIFICATION_APP.SPACES:
         return spaceMail(language, notification, { publicUrl: this.publicUrl, action: notification.options.action })
       case NOTIFICATION_APP.SPACE_ROOTS:

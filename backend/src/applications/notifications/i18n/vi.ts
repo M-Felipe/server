@@ -45,5 +45,18 @@ export const vi = {
   'New Version Available': 'Có phiên bản mới',
   'You receive this notification because you are the administrator of this server.':
     'Bạn nhận được thông báo này vì bạn là quản trị viên của máy chủ này.',
-  'A new update is available': 'Đã có bản cập nhật mới'
+  'A new update is available': 'Đã có bản cập nhật mới',
+  Calendar: 'Calendar',
+  'Your role': 'Your role',
+  'Free/Busy': 'Free/Busy',
+  Viewer: 'Viewer',
+  Editor: 'Editor',
+  Manager: 'Manager',
+  'You now have access to the calendar': 'You now have access to the calendar',
+  'You no longer have access to the calendar': 'You no longer have access to the calendar',
+  'Your role has been changed on the calendar': 'Your role has been changed on the calendar',
+  'This calendar has been deleted': 'This calendar has been deleted',
+  'A new event has been scheduled': 'A new event has been scheduled',
+  'An event has been updated': 'An event has been updated',
+  'An event has been deleted': 'An event has been deleted'
 } as const

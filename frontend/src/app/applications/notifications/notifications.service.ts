@@ -2,6 +2,7 @@ import { HttpClient } from '@angular/common/http'
 import { inject, Injectable } from '@angular/core'
 import { API_NOTIFICATIONS, NOTIFICATIONS_ROUTE } from '@sync-in-server/backend/src/applications/notifications/constants/routes'
 import type { NotificationFromUser } from '@sync-in-server/backend/src/applications/notifications/interfaces/notification-properties.interface'
+import { escapeUTF8 } from 'entities/escape'
 import { map, Observable } from 'rxjs'
 import { take } from 'rxjs/operators'
 import type { ToastRef } from '../../common/components/toast/interfaces/toast.interface'
@@ -37,13 +38,7 @@ export class NotificationsService {
       let layoutNotification: ToastRef | void
       if (checkLast && notifications.length) {
         const n = notifications[0]
-        layoutNotification = this.layout.sendNotification(
-          'warning',
-          n.fromUser.fullName,
-          this.layout.translateString(`${this.layout.translateString(n.content.event)}: <b>${n.content.element}</b>`),
-          null,
-          { enableHtml: true }
-        )
+        layoutNotification = this.layout.sendNotification('warning', n.fromUser.fullName, this.toastMessage(n), null, { enableHtml: true })
       } else {
         const nbUnread = notifications.filter((n: NotificationModel) => !n.wasRead).length
         if (nbUnread) {
@@ -59,5 +54,12 @@ export class NotificationsService {
       }
       this.store.notifications.set(notifications)
     })
+  }
+
+  // The toast renders HTML and the element is user content; a system notification only takes plain text
+  private toastMessage({ content }: NotificationModel): string {
+    const event = this.layout.translateString(content.event)
+    const element = content.element ?? ''
+    return this.layout.usesSystemNotifications() ? `${event}: ${element}` : `${escapeUTF8(event)}: <b>${escapeUTF8(element)}</b>`
   }
 }

@@ -44,5 +44,18 @@ export const ta = {
   Browser: 'உலாவி',
   'New Version Available': 'புதிய பதிப்பு கிடைக்கிறது',
   'You receive this notification because you are the administrator of this server.': 'நீங்கள் இந்தச் சேவையகத்தின் நிர்வாகி என்பதால் இந்த அறிவிப்பைப் பெறுகிறீர்கள்.',
-  'A new update is available': 'புதிய புதுப்பிப்பு கிடைக்கிறது'
+  'A new update is available': 'புதிய புதுப்பிப்பு கிடைக்கிறது',
+  Calendar: 'Calendar',
+  'Your role': 'Your role',
+  'Free/Busy': 'Free/Busy',
+  Viewer: 'Viewer',
+  Editor: 'Editor',
+  Manager: 'Manager',
+  'You now have access to the calendar': 'You now have access to the calendar',
+  'You no longer have access to the calendar': 'You no longer have access to the calendar',
+  'Your role has been changed on the calendar': 'Your role has been changed on the calendar',
+  'This calendar has been deleted': 'This calendar has been deleted',
+  'A new event has been scheduled': 'A new event has been scheduled',
+  'An event has been updated': 'An event has been updated',
+  'An event has been deleted': 'An event has been deleted'
 } as const

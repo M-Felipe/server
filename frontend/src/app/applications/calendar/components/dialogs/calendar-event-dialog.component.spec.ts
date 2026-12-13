@@ -839,7 +839,7 @@ describe('CalendarEventDeleteDialogComponent', () => {
     const emitted = vi.fn()
     fixture.componentInstance.deleted.subscribe(emitted)
     deleteButton(fixture).click()
-    expect(state.deleteEvent).toHaveBeenCalledWith(9)
+    expect(state.deleteEvent).toHaveBeenCalledWith(9, undefined)
     expect(layout.sendNotification).toHaveBeenCalledWith('success', 'calendar_event_deleted', 'Planning')
     expect(layout.closeDialog).toHaveBeenCalledTimes(1)
     expect(emitted).toHaveBeenCalledTimes(1)
@@ -918,3 +918,163 @@ describe('CalendarEventDeleteDialogComponent', () => {
     expect(state.deleteEvent).not.toHaveBeenCalled()
   })
 })
+
+describe('notify members', () => {
+  const team = (notifyOnEvents = false) => makeCollaborativeSource(4, { name: 'Team', preferences: makePreferences({ notifyOnEvents }) })
+  const CHECKBOX = '#calendar-event-notify'
+  const DELETE_CHECKBOX = '#calendar-event-delete-notify'
+
+  const checkbox = (fixture: ComponentFixture<unknown>) => query<HTMLInputElement>(fixture, CHECKBOX)
+  const toggle = (fixture: ComponentFixture<unknown>, selector = CHECKBOX) => {
+    query<HTMLInputElement>(fixture, selector).click()
+    fixture.detectChanges()
+  }
+  const choose = (fixture: ComponentFixture<unknown>, index: number) => {
+    const select = query<HTMLSelectElement>(fixture, '#calendar-event-calendar')
+    select.selectedIndex = index
+    select.dispatchEvent(new Event('change'))
+    fixture.detectChanges()
+  }
+  const create = () => {
+    const fixture = setup(CalendarEventDialogComponent, { day: '2026-03-10' })
+    type(fixture, '#calendar-event-title', 'Planning')
+    return fixture
+  }
+  const teamEvent = () => makeEvent({ id: 7, calendarId: 4, scope: 'collaborative', title: 'Planning' })
+  const edit = () => setup(CalendarEventDialogComponent, { event: teamEvent() })
+  const created = () => state.createEvent.mock.calls[0][0] as Record<string, unknown>
+  const updated = () => state.updateEvent.mock.calls[0][1] as Record<string, unknown>
+
+  beforeEach(() => {
+    vi.clearAllMocks()
+    state.calendars.set([makePersonalSource({ canCreate: false }), team()])
+    api.getConflicts.mockReturnValue(of({ blocking: false, conflicts: [] }))
+    state.createEvent.mockReturnValue(of(makeEvent()))
+    state.updateEvent.mockReturnValue(of(makeEvent()))
+    state.deleteEvent.mockReturnValue(of(undefined))
+  })
+
+  it('should neither offer nor send it for a personal event', () => {
+    state.calendars.set([makePersonalSource({ preferences: makePreferences({ notifyOnEvents: true }) }), team(true)])
+    const fixture = create()
+    expect(checkbox(fixture)).toBeNull()
+    submit(fixture)
+    expect(created()).not.toHaveProperty('notifyMembers')
+  })
+
+  it('should follow the preference of the chosen calendar until the user decides', () => {
+    state.calendars.set([makePersonalSource(), team(true), makeCollaborativeSource(6)])
+    const fixture = create()
+    choose(fixture, 1)
+    expect(checkbox(fixture).checked).toBe(true)
+    choose(fixture, 2)
+    expect(checkbox(fixture).checked).toBe(false)
+    toggle(fixture)
+    choose(fixture, 1)
+    choose(fixture, 2)
+    expect(checkbox(fixture).checked).toBe(true)
+  })
+
+  it('should leave the members who asked for it notified when an unchecked box is not touched', () => {
+    const fixture = create()
+    expect(checkbox(fixture).checked).toBe(false)
+    submit(fixture)
+    expect(created()).not.toHaveProperty('notifyMembers')
+  })
+
+  it.each([
+    [false, true],
+    [true, true]
+  ])('should notify every member of a new event when the box is checked (preference %s)', (preference, expected) => {
+    state.calendars.set([team(preference)])
+    const fixture = create()
+    if (!preference) toggle(fixture)
+    submit(fixture)
+    expect(created()['notifyMembers']).toBe(expected)
+  })
+
+  it('should notify nobody when the user unchecks the box of a new event', () => {
+    state.calendars.set([team(true)])
+    const fixture = create()
+    toggle(fixture)
+    submit(fixture)
+    expect(created()['notifyMembers']).toBe(false)
+  })
+
+  it('should keep the choice when saving in spite of the conflicts', () => {
+    api.getConflicts.mockReturnValue(of({ blocking: false, conflicts: [{ id: 1, calendarId: 4, title: 'Busy', ...teamEventPeriod() }] }))
+    const fixture = create()
+    toggle(fixture)
+    submit(fixture)
+    expect(state.createEvent).not.toHaveBeenCalled()
+    submit(fixture)
+    expect(created()).toMatchObject({ notifyMembers: true, ignoreConflicts: true })
+  })
+
+  it('should leave the members who asked for it notified when the box of an update stays unchecked', () => {
+    const fixture = edit()
+    expect(checkbox(fixture).checked).toBe(false)
+    type(fixture, '#calendar-event-title', 'Retro')
+    submit(fixture)
+    expect(updated()).not.toHaveProperty('notifyMembers')
+  })
+
+  it('should notify every member of an update when the box is checked by preference', () => {
+    state.calendars.set([team(true)])
+    const fixture = edit()
+    expect(checkbox(fixture).checked).toBe(true)
+    type(fixture, '#calendar-event-title', 'Retro')
+    submit(fixture)
+    expect(updated()['notifyMembers']).toBe(true)
+  })
+
+  it.each([
+    [false, true],
+    [true, false]
+  ])('should send the box the user changed with an update (preference %s)', (preference, expected) => {
+    state.calendars.set([team(preference)])
+    const fixture = edit()
+    toggle(fixture)
+    type(fixture, '#calendar-event-title', 'Retro')
+    submit(fixture)
+    expect(updated()['notifyMembers']).toBe(expected)
+  })
+
+  it('should notify nobody when the user checks the box and unchecks it again', () => {
+    const fixture = edit()
+    toggle(fixture)
+    toggle(fixture)
+    type(fixture, '#calendar-event-title', 'Retro')
+    submit(fixture)
+    expect(updated()['notifyMembers']).toBe(false)
+  })
+
+  it('should not be a change to save by itself', () => {
+    const fixture = edit()
+    toggle(fixture)
+    expect(submitButton(fixture).disabled).toBe(true)
+  })
+
+  it('should delete a collaborative event notifying the members by default', () => {
+    const fixture = setup(CalendarEventDeleteDialogComponent, { event: teamEvent() })
+    expect(query<HTMLInputElement>(fixture, DELETE_CHECKBOX).checked).toBe(true)
+    query<HTMLButtonElement>(fixture, 'button.btn-danger').click()
+    expect(state.deleteEvent).toHaveBeenCalledWith(7, true)
+  })
+
+  it('should delete without notifying once the box is unchecked', () => {
+    const fixture = setup(CalendarEventDeleteDialogComponent, { event: teamEvent() })
+    toggle(fixture, DELETE_CHECKBOX)
+    query<HTMLButtonElement>(fixture, 'button.btn-danger').click()
+    expect(state.deleteEvent).toHaveBeenCalledWith(7, false)
+  })
+
+  it('should not offer it to delete a personal event', () => {
+    const fixture = setup(CalendarEventDeleteDialogComponent, { event: makeEvent({ id: 9 }) })
+    expect(query(fixture, DELETE_CHECKBOX)).toBeNull()
+  })
+})
+
+function teamEventPeriod() {
+  return { startAt: new Date(2026, 2, 10, 9, 30).toISOString(), endAt: new Date(2026, 2, 10, 10, 30).toISOString(), allDay: false }
+}

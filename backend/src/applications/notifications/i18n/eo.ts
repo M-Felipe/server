@@ -45,5 +45,18 @@ export const eo = {
   'New Version Available': 'Nova versio disponeblas',
   'You receive this notification because you are the administrator of this server.':
     'Vi ricevas ĉi tiun sciigon ĉar vi estas la administranto de ĉi tiu servilo.',
-  'A new update is available': 'Nova ĝisdatigo disponeblas'
+  'A new update is available': 'Nova ĝisdatigo disponeblas',
+  Calendar: 'Calendar',
+  'Your role': 'Your role',
+  'Free/Busy': 'Free/Busy',
+  Viewer: 'Viewer',
+  Editor: 'Editor',
+  Manager: 'Manager',
+  'You now have access to the calendar': 'You now have access to the calendar',
+  'You no longer have access to the calendar': 'You no longer have access to the calendar',
+  'Your role has been changed on the calendar': 'Your role has been changed on the calendar',
+  'This calendar has been deleted': 'This calendar has been deleted',
+  'A new event has been scheduled': 'A new event has been scheduled',
+  'An event has been updated': 'An event has been updated',
+  'An event has been deleted': 'An event has been deleted'
 } as const

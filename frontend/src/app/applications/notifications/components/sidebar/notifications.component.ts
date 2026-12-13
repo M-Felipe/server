@@ -3,11 +3,13 @@ import { AfterViewInit, Component, effect, ElementRef, inject, viewChildren } fr
 import { Router } from '@angular/router'
 import { LucideCheck, LucideDynamicIcon, LucideInfo, LucideSearch, LucideTrash, LucideX } from '@lucide/angular'
 import { NOTIFICATION_APP } from '@sync-in-server/backend/src/applications/notifications/constants/notifications'
-import { L10nTranslateDirective } from 'angular-l10n'
+import { L10N_LOCALE, L10nLocale, L10nTranslateDirective } from 'angular-l10n'
 import { AutoResizeDirective } from '../../../../common/directives/auto-resize.directive'
 import { TimeAgoPipe } from '../../../../common/pipes/time-ago.pipe'
 import { LayoutService } from '../../../../layout/layout.service'
 import { StoreService } from '../../../../store/store.service'
+import { CALENDAR_PATH } from '../../../calendar/calendar.constants'
+import { resolveIntlLocale } from '../../../calendar/utils/calendar-view.utils'
 import { SPACES_PATH } from '../../../spaces/spaces.constants'
 import { UserAvatarComponent } from '../../../users/components/utils/user-avatar.component'
 import { NotificationModel } from '../../models/notification.model'
@@ -23,6 +25,7 @@ export class NotificationsComponent implements AfterViewInit {
   protected readonly store = inject(StoreService)
   protected readonly icons = { LucideCheck, LucideX, LucideSearch, LucideTrash, LucideInfo }
   private readonly router = inject(Router)
+  private readonly locale = inject<L10nLocale>(L10N_LOCALE)
   private readonly layout = inject(LayoutService)
   private readonly notificationsService = inject(NotificationsService)
   private observer!: IntersectionObserver
@@ -82,9 +85,29 @@ export class NotificationsComponent implements AfterViewInit {
   goto(n: NotificationModel) {
     if (n.content.externalUrl) {
       window.open(n.content.externalUrl, '_blank', 'noopener')
+    } else if (n.content.app === NOTIFICATION_APP.CALENDAR) {
+      this.gotoCalendar(n)
     } else {
       const element = n.content.app === NOTIFICATION_APP.SYNC ? n.content.element.split('/').at(-1) : n.content.element
       this.router.navigate([SPACES_PATH.SPACES, ...n.content.url.split('/')], { queryParams: { select: element } }).catch(console.error)
+    }
+  }
+
+  // All-day events are civil days stored in UTC; the others are shown in local time, as the calendar does
+  formatEventDate({ startAt, allDay }: NonNullable<NotificationModel['eventDate']>): string {
+    const options: Intl.DateTimeFormatOptions = allDay ? { dateStyle: 'medium', timeZone: 'UTC' } : { dateStyle: 'medium', timeStyle: 'short' }
+    return new Intl.DateTimeFormat(resolveIntlLocale(this.locale.language), options).format(startAt)
+  }
+
+  /* The url is `calendar?calendarId=&eventId=&date=`, every parameter being optional */
+  private gotoCalendar(n: NotificationModel) {
+    const search = new URLSearchParams(n.content.url.split('?')[1])
+    const queryParams = Object.fromEntries(search)
+    this.router.navigate([CALENDAR_PATH.BASE], { queryParams }).catch(console.error)
+    if (!n.wasRead) {
+      n.wasRead = true
+      this.store.notifications.update((notifications) => [...notifications])
+      this.wasRead(n)
     }
   }
 

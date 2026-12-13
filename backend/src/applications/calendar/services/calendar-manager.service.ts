@@ -35,6 +35,7 @@ import type { CalendarEvent } from '../schemas/calendar-event.interface.js'
 import { addUTCDays, floorUTCDate, fromWallClock, toWallClock } from '../utils/dates.js'
 import { preferenceFields } from '../utils/preferences.js'
 import { CalendarMembersQueries } from './calendar-members-queries.service.js'
+import { CalendarNotifications } from './calendar-notifications.service.js'
 import {
   CalendarQueries,
   type CalendarConflictRow,
@@ -79,7 +80,8 @@ interface ConflictSlot {
 export class CalendarManager {
   constructor(
     private readonly calendarQueries: CalendarQueries,
-    private readonly membersQueries: CalendarMembersQueries
+    private readonly membersQueries: CalendarMembersQueries,
+    private readonly notifications: CalendarNotifications
   ) {}
 
   async calendars(user: UserModel): Promise<CalendarSource[]> {
@@ -184,6 +186,7 @@ export class CalendarManager {
       busyStatus === CALENDAR_BUSY_STATUS.BUSY
         ? await this.writeWithoutConflicts(user, source, { startAt, endAt, allDay, timezone: dto.timezone }, dto.ignoreConflicts, write)
         : await write()
+    await this.notifications.eventChanged(user, 'calendar_event_created', source, event, dto.notifyMembers)
     return this.toProps(user, event, source)
   }
 
@@ -224,16 +227,33 @@ export class CalendarManager {
       // The event was deleted between the lookup and the write (concurrent request).
       throw new HttpException(EVENT_NOT_FOUND, HttpStatus.NOT_FOUND)
     }
+    // A cosmetic change is only notified on request.
+    if (dto.notifyMembers || this.isMaterialChange(existing, event)) {
+      await this.notifications.eventChanged(user, 'calendar_event_updated', source, event, dto.notifyMembers)
+    }
     return this.toProps(user, event, source)
   }
 
-  async delete(user: UserModel, id: number): Promise<void> {
+  async delete(user: UserModel, id: number, notifyMembers?: boolean): Promise<void> {
     const { event, source } = await this.findEvent(user, id)
     this.assertCanModify(user, event, source)
     if (!(await this.calendarQueries.delete(id, this.toScope(user, source)))) {
       // The event was deleted between the lookup and the write (concurrent request).
       throw new HttpException(EVENT_NOT_FOUND, HttpStatus.NOT_FOUND)
     }
+    await this.notifications.eventChanged(user, 'calendar_event_deleted', source, event, notifyMembers)
+  }
+
+  /* What a member needs to know about: what the event is, when and where. */
+  private isMaterialChange(before: CalendarEvent, after: CalendarEvent): boolean {
+    return (
+      before.title !== after.title ||
+      before.startAt.getTime() !== after.startAt.getTime() ||
+      before.endAt.getTime() !== after.endAt.getTime() ||
+      before.allDay !== after.allDay ||
+      (before.location || null) !== (after.location || null) ||
+      (before.meetingUrl || null) !== (after.meetingUrl || null)
+    )
   }
 
   /* A single event the user can read. 404 otherwise, so that its existence is not disclosed. */

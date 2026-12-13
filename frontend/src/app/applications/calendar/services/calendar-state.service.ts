@@ -1,6 +1,6 @@
 import { computed, DestroyRef, effect, inject, Injectable, signal, untracked } from '@angular/core'
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop'
-import { AsyncSubject, catchError, concatMap, EMPTY, forkJoin, map, Observable, of, Subject, switchMap, tap } from 'rxjs'
+import { AsyncSubject, catchError, concatMap, EMPTY, forkJoin, map, Observable, of, Subject, switchMap, take, tap } from 'rxjs'
 import { StoreService } from '../../../store/store.service'
 import {
   CALENDAR_CACHE_SIZE,
@@ -138,6 +138,7 @@ export class CalendarStateService {
   private readonly cache = new Map<string, CalendarEventModel[]>()
   private readonly eventsRequest$ = new Subject<EventsRequest | null>()
   private readonly preferenceUpdates$ = new Subject<PreferenceUpdate>()
+  private readonly sourcesLoaded$ = new Subject<void>()
   // Incremented on every reset/mutation: a response started before is dropped
   private generation = 0
   // Incremented on reset only: a sources or preference response of the previous user is dropped
@@ -247,6 +248,16 @@ export class CalendarStateService {
     this.load(this.fetchRange(), true)
   }
 
+  /* `refresh`, telling once the calendars have answered */
+  refreshAndWaitSources(): Observable<void> {
+    return new Observable<void>((subscriber) => {
+      // Listens first: the answer may come at once
+      const subscription = this.sourcesLoaded$.pipe(take(1)).subscribe(subscriber)
+      this.refresh()
+      return subscription
+    })
+  }
+
   /* Called when the screen is entered: requests only what is neither loaded nor on its way */
   ensureLoaded(): void {
     if (this.userId() === null) return
@@ -263,8 +274,8 @@ export class CalendarStateService {
     return this.mutate(this.calendarService.update(id, payload), (event) => this.upsertLocal(event))
   }
 
-  deleteEvent(id: number): Observable<void> {
-    return this.mutate(this.calendarService.delete(id), () => this._events.update((events) => events.filter((e) => e.id !== id)))
+  deleteEvent(id: number, notifyMembers?: boolean): Observable<void> {
+    return this.mutate(this.calendarService.delete(id, notifyMembers), () => this._events.update((events) => events.filter((e) => e.id !== id)))
   }
 
   getCalendar(id: number): Observable<CalendarDetailsDto> {
@@ -383,6 +394,7 @@ export class CalendarStateService {
       this._sourcesError.set(failed)
       this._sourcesReady.set(true)
       if (changed) this.load(this.fetchRange(), false)
+      this.sourcesLoaded$.next()
     })
   }
 

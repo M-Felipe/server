@@ -225,6 +225,11 @@ export class LayoutService {
     }
   }
 
+  // Notifications are displayed by the system (desktop app), which does not render HTML
+  usesSystemNotifications(): boolean {
+    return this.electron.enabled && (this.store.user()?.preferences?.useSystemNotifications ?? true)
+  }
+
   sendNotification(
     type: ToastType,
     title: string,
@@ -233,7 +238,7 @@ export class LayoutService {
     options: ToastOptions = {},
     forceLocal = false
   ): ToastRef | void {
-    const useSystemNotifications = !forceLocal && this.electron.enabled && (this.store.user()?.preferences?.useSystemNotifications ?? true)
+    const useSystemNotifications = !forceLocal && this.usesSystemNotifications()
     if (type === 'error' && e) {
       const errorMessage = e.error
         ? Array.isArray(e.error.message)

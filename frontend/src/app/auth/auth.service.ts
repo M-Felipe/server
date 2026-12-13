@@ -31,15 +31,14 @@ import { EVENT } from '../electron/constants/events'
 import { Electron } from '../electron/electron.service'
 import { LayoutService } from '../layout/layout.service'
 import { StoreService } from '../store/store.service'
-import { AUTH_PATHS } from './auth.constants'
+import { AUTH_PATHS, RETURN_URL_STORAGE_KEY } from './auth.constants'
 import type { AuthOIDCQueryParams, AuthResult } from './auth.interface'
-import { AUTH_RATE_LIMIT_ERROR_MESSAGE, getAuthRetryAfter, isDesktopRateLimitError } from './auth.utils'
+import { AUTH_RATE_LIMIT_ERROR_MESSAGE, getAuthRetryAfter, isDesktopRateLimitError, toInternalUrl } from './auth.utils'
 
 @Injectable({
   providedIn: 'root'
 })
 export class AuthService {
-  public returnUrl: string
   public electron = inject(Electron)
   private authSettings: AuthOIDCSettings | false = null
   private readonly http = inject(HttpClient)
@@ -49,6 +48,20 @@ export class AuthService {
   private readonly layout = inject(LayoutService)
 
   private _refreshExpiration = parseInt(localStorage.getItem('refresh_expiration') || '0', 10) || 0
+
+  // Where the user was heading before the sign-in; stored for the tab, as the OIDC sign-in reloads the page
+  get returnUrl(): string | null {
+    return toInternalUrl(sessionStorage.getItem(RETURN_URL_STORAGE_KEY))
+  }
+
+  set returnUrl(url: string | null) {
+    const internalUrl = toInternalUrl(url)
+    if (internalUrl) {
+      sessionStorage.setItem(RETURN_URL_STORAGE_KEY, internalUrl)
+    } else {
+      sessionStorage.removeItem(RETURN_URL_STORAGE_KEY)
+    }
+  }
 
   get refreshExpiration(): number {
     return this._refreshExpiration
@@ -175,7 +188,7 @@ export class AuthService {
       if (this.electron.enabled) {
         return this.authDesktopClient()
       }
-      this.returnUrl = returnUrl.length > 1 ? returnUrl : null
+      this.returnUrl = returnUrl
       this.logout()
       return of(false)
     } else if (!this.store.user()) {
@@ -183,6 +196,8 @@ export class AuthService {
         tap((r: Omit<LoginResponseDto, 'token'>) => this.initUser(r)),
         map(() => true),
         catchError((e: HttpErrorResponse) => {
+          // The session looked valid but the server refused it (e.g. revoked)
+          if (!authFromOIDC) this.returnUrl = returnUrl
           if (e.status === 401) {
             this.logout()
           } else {

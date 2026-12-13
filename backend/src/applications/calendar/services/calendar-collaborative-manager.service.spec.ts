@@ -57,7 +57,8 @@ describe(CalendarCollaborativeManager.name, () => {
   }
   const usersQueries = { usersWhitelist: vi.fn(), groupsWhitelist: vi.fn(), usersHaveRole: vi.fn() }
   const spacesQueries = { getSpaceAsAdminOrManager: vi.fn() }
-  const manager = new CalendarCollaborativeManager(membersQueries as any, usersQueries as any, spacesQueries as any)
+  const notifications = { recipients: vi.fn(), membersChanged: vi.fn(), calendarDeleted: vi.fn() }
+  const manager = new CalendarCollaborativeManager(membersQueries as any, usersQueries as any, spacesQueries as any, notifications as any)
 
   const given = (role: number | null, stored: object | null = calendar) => {
     membersQueries.findCalendarById.mockResolvedValue(stored ?? undefined)
@@ -398,6 +399,65 @@ describe(CalendarCollaborativeManager.name, () => {
       given(CALENDAR_ROLE.EDITOR)
       await expectError(manager.delete(user, 5), HttpStatus.FORBIDDEN, 'forbidden')
       expectNoWrite()
+    })
+  })
+
+  describe('notifications', () => {
+    const before = [{ userId: 8, role: CALENDAR_ROLE.VIEWER, notifyOnEvents: false }]
+    const members = [{ userId: 7, role: CALENDAR_ROLE.MANAGER }]
+
+    beforeEach(() => {
+      notifications.recipients.mockResolvedValue(before)
+    })
+
+    it('should compare the members of a new calendar with nobody', async () => {
+      given(CALENDAR_ROLE.MANAGER)
+      await manager.create(user, createDto)
+      expect(notifications.membersChanged).toHaveBeenCalledWith(user, { id: 5, name: 'Team' }, [])
+    })
+
+    it('should compare the new members with those read before the write', async () => {
+      given(CALENDAR_ROLE.MANAGER)
+      await manager.update(user, 5, { name: 'Renamed', members })
+      expect(notifications.recipients.mock.invocationCallOrder[0]).toBeLessThan(membersQueries.replaceMembers.mock.invocationCallOrder[0])
+      expect(notifications.membersChanged).toHaveBeenCalledWith(user, { id: 5, name: 'Renamed' }, before)
+    })
+
+    it('should report a calendar disabled by an update as deleted', async () => {
+      given(CALENDAR_ROLE.MANAGER)
+      await manager.update(user, 5, { enabled: false, members })
+      expect(notifications.calendarDeleted).toHaveBeenCalledWith(user, { id: 5, name: 'Team' }, before)
+      expect(notifications.membersChanged).not.toHaveBeenCalled()
+    })
+
+    it('should not notify the members of a disabled calendar, nor a change of the properties only', async () => {
+      given(CALENDAR_ROLE.MANAGER, disabled)
+      await manager.update(user, 5, { members })
+      given(CALENDAR_ROLE.MANAGER)
+      await manager.update(user, 5, { name: 'Renamed' })
+      expect(notifications.membersChanged).not.toHaveBeenCalled()
+      expect(notifications.calendarDeleted).not.toHaveBeenCalled()
+    })
+
+    it('should read the members before a permanent deletion', async () => {
+      given(null)
+      membersQueries.deleteNow.mockResolvedValue(true)
+      await manager.delete(admin, 5, true)
+      expect(notifications.recipients.mock.invocationCallOrder[0]).toBeLessThan(membersQueries.deleteNow.mock.invocationCallOrder[0])
+      expect(notifications.calendarDeleted).toHaveBeenCalledWith(admin, calendar, before)
+    })
+
+    it('should notify a deletion only once', async () => {
+      given(CALENDAR_ROLE.MANAGER)
+      membersQueries.disableCalendar.mockResolvedValue(true)
+      await manager.delete(user, 5)
+      expect(notifications.calendarDeleted).toHaveBeenCalledTimes(1)
+
+      // already disabled
+      given(CALENDAR_ROLE.MANAGER, disabled)
+      membersQueries.disableCalendar.mockResolvedValue(false)
+      await manager.delete(user, 5)
+      expect(notifications.calendarDeleted).toHaveBeenCalledTimes(1)
     })
   })
 

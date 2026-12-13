@@ -45,5 +45,18 @@ export const pt = {
   'New Version Available': 'Nova versão disponível',
   'You receive this notification because you are the administrator of this server.':
     'Recebe esta notificação porque é o administrador deste servidor.',
-  'A new update is available': 'Está disponível uma nova atualização'
+  'A new update is available': 'Está disponível uma nova atualização',
+  Calendar: 'Agenda',
+  'Your role': 'A sua função',
+  'Free/Busy': 'Livre/Ocupado',
+  Viewer: 'Leitor',
+  Editor: 'Editor',
+  Manager: 'Gestor',
+  'You now have access to the calendar': 'Passou a ter acesso à agenda',
+  'You no longer have access to the calendar': 'Deixou de ter acesso à agenda',
+  'Your role has been changed on the calendar': 'A sua função foi alterada na agenda',
+  'This calendar has been deleted': 'Esta agenda foi eliminada',
+  'A new event has been scheduled': 'Foi agendado um novo evento',
+  'An event has been updated': 'Um evento foi atualizado',
+  'An event has been deleted': 'Um evento foi eliminado'
 } as const

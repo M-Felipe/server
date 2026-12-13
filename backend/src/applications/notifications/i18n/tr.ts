@@ -44,5 +44,18 @@ export const tr = {
   Browser: 'Tarayıcı',
   'New Version Available': 'Yeni sürüm mevcut',
   'You receive this notification because you are the administrator of this server.': 'Bu bildirimi alıyorsunuz çünkü bu sunucunun yöneticisisiniz.',
-  'A new update is available': 'Yeni bir güncelleme mevcut'
+  'A new update is available': 'Yeni bir güncelleme mevcut',
+  Calendar: 'Calendar',
+  'Your role': 'Your role',
+  'Free/Busy': 'Free/Busy',
+  Viewer: 'Viewer',
+  Editor: 'Editor',
+  Manager: 'Manager',
+  'You now have access to the calendar': 'You now have access to the calendar',
+  'You no longer have access to the calendar': 'You no longer have access to the calendar',
+  'Your role has been changed on the calendar': 'Your role has been changed on the calendar',
+  'This calendar has been deleted': 'This calendar has been deleted',
+  'A new event has been scheduled': 'A new event has been scheduled',
+  'An event has been updated': 'An event has been updated',
+  'An event has been deleted': 'An event has been deleted'
 } as const

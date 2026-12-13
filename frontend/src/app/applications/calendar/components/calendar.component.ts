@@ -1,5 +1,7 @@
+import { HttpErrorResponse } from '@angular/common/http'
 import { Component, computed, DestroyRef, inject, signal } from '@angular/core'
-import { toSignal } from '@angular/core/rxjs-interop'
+import { takeUntilDestroyed, toSignal } from '@angular/core/rxjs-interop'
+import { ActivatedRoute, Router } from '@angular/router'
 import {
   LucideChevronLeft,
   LucideChevronRight,
@@ -12,7 +14,7 @@ import {
 } from '@lucide/angular'
 import { L10N_LOCALE, L10nLocale, L10nTranslateDirective, L10nTranslatePipe, L10nTranslationService } from 'angular-l10n'
 import { TooltipModule } from 'ngx-bootstrap/tooltip'
-import { map } from 'rxjs'
+import { catchError, filter, map, Observable, of, switchMap, tap } from 'rxjs'
 import { AutoResizeDirective } from '../../../common/directives/auto-resize.directive'
 import { LayoutService } from '../../../layout/layout.service'
 import { NavbarSearchService } from '../../../layout/navbar/services/navbar-search.service'
@@ -27,8 +29,17 @@ import {
 } from '../calendar.constants'
 import type { CalendarDayKey, CalendarSlotSelection, CalendarSource } from '../interfaces/calendar.interface'
 import type { CalendarEventModel } from '../models/calendar-event.model'
+import { CalendarService } from '../services/calendar.service'
 import { CalendarStateService } from '../services/calendar-state.service'
-import { capitalizeFirst, dayKeyOfLocalDate, formatMonthYear, formatWeekRange, getVisibleRange } from '../utils/calendar-date.utils'
+import {
+  capitalizeFirst,
+  dayKeyOfLocalDate,
+  dayKeyToLocalDate,
+  formatMonthYear,
+  formatWeekRange,
+  getVisibleRange
+} from '../utils/calendar-date.utils'
+import { type CalendarDeepLink, parseCalendarDeepLink } from '../utils/calendar-deep-link.utils'
 import { getCreatableSources } from '../utils/calendar-source.utils'
 import { filterCalendarEvents, resolveIntlLocale } from '../utils/calendar-view.utils'
 import { CalendarListViewComponent } from './calendar-list-view.component'
@@ -73,6 +84,9 @@ export class CalendarComponent {
 
   private readonly layout = inject(LayoutService)
   private readonly navbarSearch = inject(NavbarSearchService)
+  private readonly calendarService = inject(CalendarService)
+  private readonly route = inject(ActivatedRoute)
+  private readonly router = inject(Router)
   private readonly translation = inject(L10nTranslationService)
   private readonly language = toSignal(this.translation.onChange().pipe(map((l) => l.language)), {
     initialValue: this.locale.language
@@ -110,6 +124,19 @@ export class CalendarComponent {
     this.layout.setBreadcrumbNav({ url: `/${CALENDAR_PATH.BASE}/${CALENDAR_TITLE}`, translating: true, sameLink: true })
     // The state outlives the screen: load again what is missing (e.g. a request that failed)
     this.state.ensureLoaded()
+    // Links of the notifications (bell and e-mail), also followed while the screen is already displayed
+    this.route.queryParamMap
+      .pipe(
+        map(parseCalendarDeepLink),
+        // `null` once the parameters are cleared: the link being followed must not be cancelled by that
+        filter((link) => link !== null),
+        switchMap((link) => this.followLink(link)),
+        takeUntilDestroyed()
+      )
+      .subscribe((event) => {
+        this.clearLink()
+        if (event) this.openEditDialog(event)
+      })
 
     if (this.compactMedia) {
       const listener = (event: MediaQueryListEvent) => this.isCompact.set(event.matches)
@@ -180,6 +207,50 @@ export class CalendarComponent {
     this.layout.openDialog(CalendarDayEventsDialogComponent, 'md', {
       initialState: { day, canCreate: this.canCreate() }
     })
+  }
+
+  /* Shows the period and the calendar of a link; emits its event, `null` when there is none to open */
+  private followLink({ calendarId, eventId, date }: CalendarDeepLink): Observable<CalendarEventModel | null> {
+    if (date) this.state.setAnchor(dayKeyToLocalDate(date))
+    // What was loaded may predate the notification: new membership, new or deleted event
+    return this.state.refreshAndWaitSources().pipe(
+      switchMap(() => (eventId === undefined ? of(null) : this.findLinkedEvent(eventId))),
+      tap((event) => {
+        if (event) this.state.setAnchor(event.allDay ? dayKeyToLocalDate(event.startDayKey) : event.startAt)
+        const target = event ? event.calendarId : calendarId
+        if (target !== undefined) this.showCalendar(target)
+      })
+    )
+  }
+
+  private findLinkedEvent(id: number): Observable<CalendarEventModel | null> {
+    return this.calendarService.getEvent(id).pipe(
+      catchError((e: HttpErrorResponse) => {
+        this.layout.sendNotification('error', CALENDAR_TITLE, e.status === 404 ? 'calendar_event_not_found' : 'calendar_error_load')
+        return of(null)
+      })
+    )
+  }
+
+  // `null`: the personal calendar
+  private showCalendar(calendarId: number | null) {
+    const source = this.state.calendars().find((s) => s.calendarId === calendarId)
+    if (!source || source.preferences.visibleInOverlay) return
+    this.state.toggleSource(source.id, true).subscribe({
+      error: () => this.layout.sendNotification('error', CALENDAR_TITLE, 'calendar_preference_error')
+    })
+  }
+
+  // So that a reload does not follow the link again
+  private clearLink() {
+    this.router
+      .navigate([], {
+        relativeTo: this.route,
+        queryParams: { calendarId: null, eventId: null, date: null },
+        queryParamsHandling: 'merge',
+        replaceUrl: true
+      })
+      .catch(console.error)
   }
 
   private readPanelOpen(): boolean {

@@ -2,6 +2,7 @@ import { escapeUTF8 } from 'entities'
 import { ACTION } from '../../../common/constants.js'
 import { i18nLocale } from '../../../common/i18n.js'
 import { capitalizeString, SERVER_NAME } from '../../../common/shared.js'
+import { CALENDAR_ROLE_LABELS } from '../../calendar/constants/calendar.js'
 import { fileName } from '../../files/core/utils/files.js'
 import { UserModel } from '../../users/models/user.model.js'
 import { NOTIFICATION_APP } from '../constants/notifications.js'
@@ -35,6 +36,54 @@ export function commentMail(
 
   const notificationUrl = options.publicUrl ? urlFromSpaceFile(options.publicUrl, notification) : undefined
   const footer = `${mailActionLink(tr.urlText, notificationUrl)}<br>${tr.footer}<br>${tr.defaultFooter}`
+
+  return [`${tr.title}: ${capitalizeString(notification.element)}`, mailTemplate(content, footer)]
+}
+
+function calendarEventDate(language: i18nLocale, notification: NotificationContentFor<NOTIFICATION_APP.CALENDAR>): string {
+  const options: Intl.DateTimeFormatOptions = notification.allDay
+    ? { dateStyle: 'full', timeZone: 'UTC' }
+    : {
+        year: 'numeric',
+        month: 'long',
+        day: 'numeric',
+        hour: '2-digit',
+        minute: '2-digit',
+        timeZone: notification.timezone ?? 'UTC',
+        timeZoneName: 'short'
+      }
+  return new Intl.DateTimeFormat(language || 'en', options).format(new Date(notification.startAt!))
+}
+
+export function calendarMail(
+  language: i18nLocale,
+  notification: NotificationContentFor<NOTIFICATION_APP.CALENDAR>,
+  options: {
+    publicUrl?: string
+    author: UserModel
+  }
+): [string, string] {
+  const tr = translateObject(language, {
+    title: 'Calendar',
+    defaultFooter: defaultFooter,
+    urlText: 'Access it from',
+    roleText: 'Your role',
+    role: notification.role === undefined ? '' : CALENDAR_ROLE_LABELS[notification.role],
+    event: notification.event
+  })
+
+  let content = `${mailAuthor(options.author)}${mailEventOnElement(tr.event, notification.element)}`
+
+  if (notification.startAt) {
+    content += `<br>${tr.title}:&nbsp;<b>${escapeUTF8(notification.calendarName)}</b><br>${escapeUTF8(calendarEventDate(language, notification))}`
+  }
+  if (tr.role) {
+    content += `<br>${tr.roleText}:&nbsp;<b>${escapeUTF8(tr.role)}</b>`
+  }
+
+  // the deep link stored with the notification
+  const notificationUrl = options.publicUrl ? `${options.publicUrl}/#/${notification.url}` : undefined
+  const footer = `${mailActionLink(tr.urlText, notificationUrl)}<br>${tr.defaultFooter}`
 
   return [`${tr.title}: ${capitalizeString(notification.element)}`, mailTemplate(content, footer)]
 }

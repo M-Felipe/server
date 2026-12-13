@@ -970,5 +970,13 @@
   "calendar_hidden_hint": "Cet agenda est masqué : l'événement ne sera visible que lorsque vous l'afficherez.",
   "calendar_blocked_by": "Bloqué par",
   "calendar_conflict_blocked": "Ce créneau est bloqué",
-  "calendar_conflict_blocked_in": "Ce créneau est bloqué dans {{ calendar }}"
+  "calendar_conflict_blocked_in": "Ce créneau est bloqué dans {{ calendar }}",
+  "calendar_notify_members": "Notifier les membres",
+  "You now have access to the calendar": "Vous avez désormais accès à l'agenda",
+  "You no longer have access to the calendar": "Vous n'avez plus accès à l'agenda",
+  "Your role has been changed on the calendar": "Votre rôle a été modifié sur l'agenda",
+  "This calendar has been deleted": "Cet agenda a été supprimé",
+  "A new event has been scheduled": "Un nouvel événement a été planifié",
+  "An event has been updated": "Un événement a été modifié",
+  "An event has been deleted": "Un événement a été supprimé"
 }

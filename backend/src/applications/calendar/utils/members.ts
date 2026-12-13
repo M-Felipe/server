@@ -1,3 +1,4 @@
+import type { CalendarRole } from '../constants/calendar.js'
 import type { CalendarMemberInput } from '../interfaces/calendar-props.interface.js'
 import type { CalendarMember } from '../schemas/calendar.interface.js'
 
@@ -7,6 +8,27 @@ export interface CalendarMembersDiff {
   add: CalendarMemberInput[]
   update: (CalendarMemberInput & { id: number })[]
   remove: StoredCalendarMember[]
+}
+
+/* A user with access to a calendar, with their effective role. */
+export interface CalendarRecipient {
+  userId: number
+  role: CalendarRole
+  notifyOnEvents: boolean
+}
+
+/* The users whose access differs between two states of a calendar; `updated` and `added` hold the new role. */
+export function diffRecipients(
+  before: CalendarRecipient[],
+  after: CalendarRecipient[]
+): { added: CalendarRecipient[]; updated: CalendarRecipient[]; removed: CalendarRecipient[] } {
+  const previous = new Map(before.map((member) => [member.userId, member.role]))
+  const current = new Set(after.map((member) => member.userId))
+  return {
+    added: after.filter((member) => !previous.has(member.userId)),
+    updated: after.filter((member) => previous.has(member.userId) && previous.get(member.userId) !== member.role),
+    removed: before.filter((member) => !current.has(member.userId))
+  }
 }
 
 const memberKey = (member: { userId?: number | null; groupId?: number | null }): string =>

@@ -16,7 +16,7 @@ import { calendarMembers } from '../schemas/calendar-members.schema.js'
 import { calendarUserPreferences } from '../schemas/calendar-user-preferences.schema.js'
 import type { Calendar, CalendarUserPreference } from '../schemas/calendar.interface.js'
 import { calendars } from '../schemas/calendars.schema.js'
-import { type CalendarMembersDiff, diffCalendarMembers } from '../utils/members.js'
+import { type CalendarMembersDiff, type CalendarRecipient, diffCalendarMembers } from '../utils/members.js'
 
 type Transaction = Parameters<Parameters<DBSchema['transaction']>[0]>[0]
 
@@ -79,6 +79,26 @@ export class CalendarMembersQueries {
       .where(and(eq(calendarMembers.calendarId, calendarId), includeDisabled ? undefined : eq(calendars.enabled, true), this.isMembershipOf(userId)))
     // FREE_BUSY is 0: only the absence of a membership (NULL) means no role.
     return row?.role ?? null
+  }
+
+  /* Every active user with access to the calendar, with the same rule as `isMembershipOf`: subgroups give no access. */
+  async findRecipients(calendarId: number): Promise<CalendarRecipient[]> {
+    const rows = await this.db
+      .select({
+        userId: users.id,
+        role: this.effectiveRole(),
+        notifyOnEvents: sql`MAX(COALESCE(${calendarUserPreferences.notifyOnEvents}, 0))`.mapWith(Number)
+      })
+      .from(calendarMembers)
+      .leftJoin(usersGroups, eq(usersGroups.groupId, calendarMembers.groupId))
+      .innerJoin(users, eq(users.id, sql`COALESCE(${calendarMembers.userId}, ${usersGroups.userId})`))
+      .leftJoin(
+        calendarUserPreferences,
+        and(eq(calendarUserPreferences.userId, users.id), eq(calendarUserPreferences.sourceKey, calendarSourceKey(calendarId)))
+      )
+      .where(and(eq(calendarMembers.calendarId, calendarId), eq(users.isActive, true)))
+      .groupBy(users.id)
+    return rows.map((row) => ({ ...row, notifyOnEvents: row.notifyOnEvents === 1 }))
   }
 
   async findCalendarById(id: number): Promise<Calendar | undefined> {

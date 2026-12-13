@@ -24,7 +24,8 @@ import type {
   CalendarConflictResponse,
   CalendarDayKey,
   ConflictCheckPayload,
-  ConflictCheckResponse
+  ConflictCheckResponse,
+  UpdateCalendarEventPayload
 } from '../../interfaces/calendar.interface'
 import { CalendarEventModel } from '../../models/calendar-event.model'
 import { CalendarService } from '../../services/calendar.service'
@@ -126,6 +127,8 @@ export class CalendarEventDialogComponent implements OnInit {
   // Names of the calendars refusing it, empty when they cannot be told
   protected readonly blockedBy = signal('')
   protected form: EventForm
+  // Not part of the form: it is not stored with the event, so changing it alone is nothing to save
+  protected readonly notifyMembers = new FormControl<boolean>(false, { nonNullable: true })
   // Form value the listed conflicts belong to
   private conflictValue: CalendarEventFormValue | null = null
   private initial: CalendarEventFormValue
@@ -167,7 +170,14 @@ export class CalendarEventDialogComponent implements OnInit {
       this.updateHasChanges()
       this.dropOutdatedConflicts()
     })
+    this.form.controls.calendarId.valueChanges.pipe(takeUntilDestroyed(this.destroyRef)).subscribe((id) => this.syncNotifyMembers(id))
+    this.syncNotifyMembers(this.initial.calendarId)
     this.updateHasChanges()
+  }
+
+  // The personal calendar has no members
+  get isCollaborative(): boolean {
+    return this.form.controls.calendarId.value !== null
   }
 
   get isEdit(): boolean {
@@ -256,11 +266,11 @@ export class CalendarEventDialogComponent implements OnInit {
     if (this.event) {
       const payload = buildUpdatePayload(this.initial, value)
       if (!payload) return
-      request = this.state.updateEvent(this.event.id, withConflictOverride(payload, ignoreConflicts))
+      request = this.state.updateEvent(this.event.id, this.withNotifyMembers(withConflictOverride(payload, ignoreConflicts)))
     } else {
       const payload = buildCreatePayload(value)
       if (!payload) return
-      request = this.state.createEvent(withConflictOverride(payload, ignoreConflicts))
+      request = this.state.createEvent(this.withNotifyMembers(withConflictOverride(payload, ignoreConflicts)))
     }
     const title = value.title.trim()
     this.submitting.set(true)
@@ -290,6 +300,23 @@ export class CalendarEventDialogComponent implements OnInit {
         this.layout.sendNotification('error', this.event ? 'calendar_error_update' : 'calendar_error_create', escapeUTF8(title), e)
       }
     })
+  }
+
+  private syncNotifyMembers(calendarId: number | null) {
+    // The choice of the user follows them from a calendar to another
+    if (this.notifyMembers.dirty) return
+    const source = this.state.calendars().find((s) => s.calendarId === calendarId)
+    this.notifyMembers.setValue(calendarId !== null && !!source?.preferences.notifyOnEvents)
+  }
+
+  /*
+    A checked box notifies every member, as it says. Left out, the server notifies the members who asked for it:
+    `false` would silence them, so it is only sent when the user unchecked the box.
+  */
+  private withNotifyMembers<T extends UpdateCalendarEventPayload>(payload: T): T {
+    const { value, dirty } = this.notifyMembers
+    if (!this.isCollaborative || (!value && !dirty)) return payload
+    return { ...payload, notifyMembers: value }
   }
 
   private showConflicts(value: CalendarEventFormValue, conflicts: CalendarConflict[], blocking: boolean) {

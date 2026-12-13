@@ -567,6 +567,36 @@ describe('CalendarStateService', () => {
       expect(state.events().map((e) => e.id)).toEqual([2])
     })
 
+    it('should pass notifyMembers along with a deletion', () => {
+      const state = setup()
+      api.delete.mockReturnValue(of(undefined))
+      state.deleteEvent(1, false).subscribe()
+      expect(api.delete).toHaveBeenCalledWith(1, false)
+    })
+
+    it('should reload the calendars and tell once they have answered', () => {
+      const state = setup()
+      api.respond(0, [])
+      const sources$ = new Subject<CalendarCollaborativeSource[]>()
+      api.getCollaborativeSources.mockReturnValueOnce(sources$)
+      const loaded = vi.fn()
+      state.refreshAndWaitSources().subscribe(loaded)
+      expect(loaded).not.toHaveBeenCalled()
+      expect(api.getEvents).toHaveBeenCalledTimes(2)
+
+      sources$.next([TEAM])
+      sources$.complete()
+      expect(loaded).toHaveBeenCalledTimes(1)
+      expect(state.calendars()).toContainEqual(TEAM)
+    })
+
+    it('should tell that the calendars have answered even when they answer at once', () => {
+      const state = setup()
+      const loaded = vi.fn()
+      state.refreshAndWaitSources().subscribe(loaded)
+      expect(loaded).toHaveBeenCalledTimes(1)
+    })
+
     it('should leave the state untouched when the API rejects the mutation', () => {
       const state = setup()
       const july = [makeEvent({ id: 1 })]

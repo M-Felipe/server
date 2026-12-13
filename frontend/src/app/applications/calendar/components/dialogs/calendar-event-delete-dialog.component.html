@@ -13,6 +13,16 @@
   <div class="text-bold text-break mt-2">{{ event.title }}</div>
   <div class="text-muted fs-sm">{{ period }}</div>
   <div class="small mt-2" l10nTranslate>calendar_delete_event_irreversible</div>
+  @if (event.calendarId !== null) {
+    <div class="form-check mt-3">
+      <input id="calendar-event-delete-notify"
+             class="form-check-input"
+             type="checkbox"
+             [checked]="notifyMembers()"
+             (change)="notifyMembers.set($any($event.target).checked)">
+      <label class="form-check-label" for="calendar-event-delete-notify" l10nTranslate>calendar_notify_members</label>
+    </div>
+  }
 </div>
 <div class="modal-footer">
   <button (click)="onClose()" class="btn btn-secondary ms-auto" data-dismiss="modal" type="button" l10nTranslate>Cancel</button>

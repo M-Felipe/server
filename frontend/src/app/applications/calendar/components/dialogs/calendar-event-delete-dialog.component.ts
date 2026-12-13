@@ -22,6 +22,8 @@ export class CalendarEventDeleteDialogComponent implements OnInit {
   protected readonly icons = { LucideCalendarX }
   protected readonly locale = inject<L10nLocale>(L10N_LOCALE)
   protected period = ''
+  // Asked for a collaborative calendar only: the personal one has no members
+  protected readonly notifyMembers = signal(true)
   // This dialog's own modal: it may no longer be the topmost one (or be already closed) when the request completes
   private readonly modalRef = inject(BsModalRef, { optional: true })
   private readonly layout = inject(LayoutService)
@@ -35,7 +37,8 @@ export class CalendarEventDeleteDialogComponent implements OnInit {
   onSubmit() {
     if (this.submitted()) return
     this.submitted.set(true)
-    this.state.deleteEvent(this.event.id).subscribe({
+    const notifyMembers = this.event.calendarId === null ? undefined : this.notifyMembers()
+    this.state.deleteEvent(this.event.id, notifyMembers).subscribe({
       next: () => {
         this.layout.sendNotification('success', 'calendar_event_deleted', this.event.title)
         this.onClose()

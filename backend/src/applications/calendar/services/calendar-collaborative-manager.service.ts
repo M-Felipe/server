@@ -19,6 +19,7 @@ import type { Calendar, CalendarUserPreference } from '../schemas/calendar.inter
 import { MS_PER_DAY } from '../utils/dates.js'
 import { preferenceFields } from '../utils/preferences.js'
 import { CalendarMembersQueries, type UpdateCalendarValues } from './calendar-members-queries.service.js'
+import { CalendarNotifications } from './calendar-notifications.service.js'
 
 /*
   Management of the collaborative calendars.
@@ -34,7 +35,8 @@ export class CalendarCollaborativeManager {
   constructor(
     private readonly membersQueries: CalendarMembersQueries,
     private readonly usersQueries: UsersQueries,
-    private readonly spacesQueries: SpacesQueries
+    private readonly spacesQueries: SpacesQueries,
+    private readonly notifications: CalendarNotifications
   ) {}
 
   async listCollaborative(user: UserModel): Promise<CalendarSourceProps[]> {
@@ -84,6 +86,7 @@ export class CalendarCollaborativeManager {
       this.failWithoutManager()
     }
     this.logger.log({ tag: this.create.name, msg: `calendar (${result.id}) was created by user (${user.id})` })
+    await this.notifications.membersChanged(user, { id: result.id, name: dto.name }, [])
     const role = await this.membersQueries.findMemberRole(user.id, result.id, true)
     return this.toDetails(user, await this.getCreatedOrUpdated(result.id), role)
   }
@@ -110,6 +113,8 @@ export class CalendarCollaborativeManager {
     }
 
     const { members } = dto
+    // Read before the write: the previous accesses cannot be rebuilt afterwards.
+    const recipients = members || values.enabled === false ? await this.notifications.recipients(id) : []
     if (members) {
       // Only what the change grants is checked: a stored member stays even if the actor could not add them.
       const current = await this.membersQueries.findMembers(id)
@@ -127,6 +132,14 @@ export class CalendarCollaborativeManager {
       this.fail(CALENDAR_ERROR.NOT_FOUND, HttpStatus.NOT_FOUND, 'Calendar not found')
     }
 
+    const notified = { id, name: values.name ?? calendar.name }
+    // Disabling is how a calendar is deleted; the members of a disabled calendar have no access to be told about.
+    if (values.enabled === false) {
+      await this.notifications.calendarDeleted(user, notified, recipients)
+    } else if (members && (values.enabled ?? calendar.enabled)) {
+      await this.notifications.membersChanged(user, notified, recipients)
+    }
+
     const role = await this.membersQueries.findMemberRole(user.id, id, true)
     if (!user.isAdmin && (role === null || role === CALENDAR_ROLE.FREE_BUSY)) {
       return null
@@ -137,14 +150,18 @@ export class CalendarCollaborativeManager {
   /* Managers disable the calendar, which is permanently deleted after the retention period.
      Only an administrator can delete it now: `deleteNow` is ignored for the others, as for the spaces. */
   async delete(user: UserModel, id: number, deleteNow = false): Promise<void> {
-    await this.findManageableCalendar(user, id)
+    const calendar = await this.findManageableCalendar(user, id)
+    // The members of a disabled calendar were already told. They are read first: a permanent deletion removes them.
+    const recipients = calendar.enabled ? await this.notifications.recipients(id) : []
     if (deleteNow && user.isAdmin) {
       if (!(await this.membersQueries.deleteNow(id))) {
         this.fail(CALENDAR_ERROR.NOT_FOUND, HttpStatus.NOT_FOUND, 'Calendar not found')
       }
       this.logger.log({ tag: this.delete.name, msg: `calendar (${id}) was deleted by user (${user.id})` })
+      await this.notifications.calendarDeleted(user, calendar, recipients)
     } else if (await this.membersQueries.disableCalendar(id, user.id)) {
       this.logger.log({ tag: this.delete.name, msg: `calendar (${id}) was disabled by user (${user.id})` })
+      await this.notifications.calendarDeleted(user, calendar, recipients)
     }
   }
 

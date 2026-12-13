@@ -46,5 +46,18 @@ export const el = {
   'New Version Available': 'Νέα έκδοση διαθέσιμη',
   'You receive this notification because you are the administrator of this server.':
     'Λαμβάνετε αυτή την ειδοποίηση επειδή είστε ο διαχειριστής αυτού του διακομιστή.',
-  'A new update is available': 'Υπάρχει διαθέσιμη νέα ενημέρωση'
+  'A new update is available': 'Υπάρχει διαθέσιμη νέα ενημέρωση',
+  Calendar: 'Calendar',
+  'Your role': 'Your role',
+  'Free/Busy': 'Free/Busy',
+  Viewer: 'Viewer',
+  Editor: 'Editor',
+  Manager: 'Manager',
+  'You now have access to the calendar': 'You now have access to the calendar',
+  'You no longer have access to the calendar': 'You no longer have access to the calendar',
+  'Your role has been changed on the calendar': 'Your role has been changed on the calendar',
+  'This calendar has been deleted': 'This calendar has been deleted',
+  'A new event has been scheduled': 'A new event has been scheduled',
+  'An event has been updated': 'An event has been updated',
+  'An event has been deleted': 'An event has been deleted'
 } as const

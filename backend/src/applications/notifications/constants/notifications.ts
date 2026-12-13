@@ -3,6 +3,7 @@ import { ACTION } from '../../../common/constants.js'
 export enum NOTIFICATION_APP {
   COMMENTS = 'comments',
   SPACES = 'spaces',
+  CALENDAR = 'calendar',
   SPACE_ROOTS = 'spaces_roots',
   SHARES = 'shares',
   LINKS = 'links',
@@ -36,6 +37,15 @@ export const NOTIFICATION_APP_EVENT = {
   LINKS: {
     [ACTION.ADD]: 'shared with you',
     [ACTION.UPDATE]: 'You now have access to the space'
+  },
+  CALENDAR: {
+    calendar_member_added: 'You now have access to the calendar',
+    calendar_member_removed: 'You no longer have access to the calendar',
+    calendar_member_role_updated: 'Your role has been changed on the calendar',
+    calendar_deleted: 'This calendar has been deleted',
+    calendar_event_created: 'A new event has been scheduled',
+    calendar_event_updated: 'An event has been updated',
+    calendar_event_deleted: 'An event has been deleted'
   },
   SYNC: {
     [ACTION.DELETE]: 'You are no longer synchronizing'

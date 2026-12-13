@@ -197,6 +197,14 @@ describe('CalendarService', () => {
     expect(completed).toBe(true)
   })
 
+  it.each([true, false])('should send notifyMembers=%s as a query param of the deletion', (notifyMembers) => {
+    service.delete(4, notifyMembers).subscribe()
+    const req = http.expectOne((r) => r.url === `${EVENTS_URL}/4`)
+    expect(req.request.method).toBe('DELETE')
+    expect(req.request.params.get('notifyMembers')).toBe(String(notifyMembers))
+    req.flush(null, { status: 204, statusText: 'No Content' })
+  })
+
   it('should check the conflicts with a POST body, never with query params', () => {
     const payload = { startAt: '2026-03-10T12:00:00.000Z', endAt: '2026-03-10T13:00:00.000Z', allDay: false, excludeEventId: 4 }
     const conflicts = [{ id: 2, title: 'Daily', startAt: '2026-03-10T12:30:00.000Z', endAt: '2026-03-10T12:45:00.000Z', allDay: false }]

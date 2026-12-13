@@ -44,5 +44,18 @@ export const ig = {
   Browser: 'Ihe nchọgharị',
   'New Version Available': 'Ụdị ọhụrụ dị',
   'You receive this notification because you are the administrator of this server.': 'Ị na-enweta ọkwa a maka na ị bụ onye nchịkwa nke ihe nkesa a.',
-  'A new update is available': 'Mmelite ọhụrụ dị'
+  'A new update is available': 'Mmelite ọhụrụ dị',
+  Calendar: 'Calendar',
+  'Your role': 'Your role',
+  'Free/Busy': 'Free/Busy',
+  Viewer: 'Viewer',
+  Editor: 'Editor',
+  Manager: 'Manager',
+  'You now have access to the calendar': 'You now have access to the calendar',
+  'You no longer have access to the calendar': 'You no longer have access to the calendar',
+  'Your role has been changed on the calendar': 'Your role has been changed on the calendar',
+  'This calendar has been deleted': 'This calendar has been deleted',
+  'A new event has been scheduled': 'A new event has been scheduled',
+  'An event has been updated': 'An event has been updated',
+  'An event has been deleted': 'An event has been deleted'
 } as const

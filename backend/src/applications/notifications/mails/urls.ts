@@ -3,6 +3,28 @@ import { SPACES_BASE_ROUTE } from '../../spaces/constants/routes.js'
 import { SYNC_BASE_ROUTE } from '../../sync/constants/routes.js'
 import type { NotificationContentWithUrl } from '../interfaces/notification-properties.interface.js'
 
+// frontend route of the calendar
+const CALENDAR_APP_PATH = 'calendar'
+
+export interface CalendarLink {
+  calendarId?: number
+  eventId?: number
+  // YYYY-MM-DD
+  date?: string
+}
+
+export function calendarPath({ calendarId, eventId, date }: CalendarLink = {}): string {
+  const query = new URLSearchParams()
+  if (calendarId !== undefined) query.set('calendarId', String(calendarId))
+  if (eventId !== undefined) query.set('eventId', String(eventId))
+  if (date) query.set('date', date)
+  return query.size ? `${CALENDAR_APP_PATH}?${query}` : CALENDAR_APP_PATH
+}
+
+export function urlFromCalendar(url: string, link: CalendarLink): string {
+  return `${url}/#/${calendarPath(link)}`
+}
+
 function encodePath(path: string): string {
   return path
     .split('/')

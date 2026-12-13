@@ -42,5 +42,18 @@ export const zh = {
   Browser: '浏览器',
   'New Version Available': '新版本可用',
   'You receive this notification because you are the administrator of this server.': '您收到此通知是因为您是此服务器的管理员。',
-  'A new update is available': '有可用的新更新'
+  'A new update is available': '有可用的新更新',
+  Calendar: 'Calendar',
+  'Your role': 'Your role',
+  'Free/Busy': 'Free/Busy',
+  Viewer: 'Viewer',
+  Editor: 'Editor',
+  Manager: 'Manager',
+  'You now have access to the calendar': 'You now have access to the calendar',
+  'You no longer have access to the calendar': 'You no longer have access to the calendar',
+  'Your role has been changed on the calendar': 'Your role has been changed on the calendar',
+  'This calendar has been deleted': 'This calendar has been deleted',
+  'A new event has been scheduled': 'A new event has been scheduled',
+  'An event has been updated': 'An event has been updated',
+  'An event has been deleted': 'An event has been deleted'
 } as const

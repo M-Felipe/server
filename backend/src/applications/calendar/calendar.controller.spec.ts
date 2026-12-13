@@ -95,8 +95,10 @@ describe(CalendarController.name, () => {
 
   it('delete forwards the user and the id and resolves with no content', async () => {
     manager.delete.mockResolvedValue(undefined)
-    await expect(controller.delete(user, 10)).resolves.toBeUndefined()
-    expect(manager.delete).toHaveBeenCalledWith(user, 10)
+    await expect(controller.delete(user, 10, {})).resolves.toBeUndefined()
+    expect(manager.delete).toHaveBeenCalledWith(user, 10, undefined)
+    await controller.delete(user, 10, { notifyMembers: true })
+    expect(manager.delete).toHaveBeenLastCalledWith(user, 10, true)
   })
 
   it('getConflicts forwards the user and the DTO', async () => {

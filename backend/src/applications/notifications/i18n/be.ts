@@ -45,5 +45,18 @@ export const be = {
   'New Version Available': 'Даступная новая версія',
   'You receive this notification because you are the administrator of this server.':
     'Вы атрымліваеце гэта апавяшчэнне, таму што з’яўляецеся адміністратарам гэтага сервера.',
-  'A new update is available': 'Даступна новае абнаўленне'
+  'A new update is available': 'Даступна новае абнаўленне',
+  Calendar: 'Calendar',
+  'Your role': 'Your role',
+  'Free/Busy': 'Free/Busy',
+  Viewer: 'Viewer',
+  Editor: 'Editor',
+  Manager: 'Manager',
+  'You now have access to the calendar': 'You now have access to the calendar',
+  'You no longer have access to the calendar': 'You no longer have access to the calendar',
+  'Your role has been changed on the calendar': 'Your role has been changed on the calendar',
+  'This calendar has been deleted': 'This calendar has been deleted',
+  'A new event has been scheduled': 'A new event has been scheduled',
+  'An event has been updated': 'An event has been updated',
+  'An event has been deleted': 'An event has been deleted'
 } as const

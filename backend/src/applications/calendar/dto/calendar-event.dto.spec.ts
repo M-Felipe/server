@@ -1,4 +1,10 @@
-import { calendarConflictsSchema, createCalendarEventSchema, listCalendarEventsSchema, updateCalendarEventSchema } from './calendar-event.dto.js'
+import {
+  calendarConflictsSchema,
+  createCalendarEventSchema,
+  deleteCalendarEventQuerySchema,
+  listCalendarEventsSchema,
+  updateCalendarEventSchema
+} from './calendar-event.dto.js'
 
 describe('Calendar event DTO schemas', () => {
   describe('createCalendarEventSchema', () => {
@@ -448,5 +454,23 @@ describe('destination and timezone of the conflicts', () => {
       expect(createCalendarEventSchema.safeParse({ ...create, timezone }).success).toBe(false)
       expect(updateCalendarEventSchema.safeParse({ title: 'T', timezone }).success).toBe(false)
     }
+  })
+})
+
+describe('notifyMembers', () => {
+  const create = { title: 'T', startAt: '2026-03-10T09:00:00Z', endAt: '2026-03-10T10:00:00Z' }
+
+  it('should be an optional boolean of the writes, which is not a change by itself', () => {
+    expect(createCalendarEventSchema.parse(create)).not.toHaveProperty('notifyMembers')
+    expect(createCalendarEventSchema.parse({ ...create, notifyMembers: false }).notifyMembers).toBe(false)
+    expect(updateCalendarEventSchema.parse({ title: 'T', notifyMembers: true }).notifyMembers).toBe(true)
+    expect(updateCalendarEventSchema.safeParse({ notifyMembers: true }).success).toBe(false)
+    expect(createCalendarEventSchema.safeParse({ ...create, notifyMembers: 'true' }).success).toBe(false)
+  })
+
+  it('should be read from the query string of a deletion', () => {
+    expect(deleteCalendarEventQuerySchema.parse({})).toEqual({})
+    expect(deleteCalendarEventQuerySchema.parse({ notifyMembers: 'false' })).toEqual({ notifyMembers: false })
+    expect(deleteCalendarEventQuerySchema.safeParse({ notifyMembers: 'yes' }).success).toBe(false)
   })
 })

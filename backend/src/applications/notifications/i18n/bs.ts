@@ -44,5 +44,18 @@ export const bs = {
   Browser: 'Preglednik',
   'New Version Available': 'Dostupna je nova verzija',
   'You receive this notification because you are the administrator of this server.': 'Ovo obavještenje primate jer ste administrator ovog servera.',
-  'A new update is available': 'Dostupno je novo ažuriranje'
+  'A new update is available': 'Dostupno je novo ažuriranje',
+  Calendar: 'Calendar',
+  'Your role': 'Your role',
+  'Free/Busy': 'Free/Busy',
+  Viewer: 'Viewer',
+  Editor: 'Editor',
+  Manager: 'Manager',
+  'You now have access to the calendar': 'You now have access to the calendar',
+  'You no longer have access to the calendar': 'You no longer have access to the calendar',
+  'Your role has been changed on the calendar': 'Your role has been changed on the calendar',
+  'This calendar has been deleted': 'This calendar has been deleted',
+  'A new event has been scheduled': 'A new event has been scheduled',
+  'An event has been updated': 'An event has been updated',
+  'An event has been deleted': 'An event has been deleted'
 } as const

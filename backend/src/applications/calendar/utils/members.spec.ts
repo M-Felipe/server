@@ -1,5 +1,15 @@
 import { CALENDAR_ROLE } from '../constants/calendar.js'
-import { diffCalendarMembers, type StoredCalendarMember } from './members.js'
+import { diffCalendarMembers, diffRecipients, type StoredCalendarMember } from './members.js'
+
+describe(diffRecipients.name, () => {
+  const member = (userId: number, role: 0 | 1 | 2 | 3, notifyOnEvents = false) => ({ userId, role, notifyOnEvents })
+
+  it('should compare the effective accesses, whatever gives them', () => {
+    const before = [member(1, CALENDAR_ROLE.VIEWER), member(2, CALENDAR_ROLE.EDITOR), member(3, CALENDAR_ROLE.VIEWER)]
+    const after = [member(2, CALENDAR_ROLE.FREE_BUSY), member(3, CALENDAR_ROLE.VIEWER, true), member(4, CALENDAR_ROLE.EDITOR)]
+    expect(diffRecipients(before, after)).toEqual({ added: [after[2]], updated: [after[0]], removed: [before[0]] })
+  })
+})
 
 describe(diffCalendarMembers.name, () => {
   const stored: StoredCalendarMember[] = [

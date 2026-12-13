@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import { httpUrlSchema } from '../../../configuration/config.schema.js'
+import { booleanFromStringSchema, httpUrlSchema } from '../../../configuration/config.schema.js'
 import {
   CALENDAR_BUSY_STATUS,
   CALENDAR_MAX_LIST_SOURCES,
@@ -41,6 +41,10 @@ const eventCalendarIdSchema = z.number().int().positive().nullish()
 // Effective timezone of the personal all-day events in the conflict check; never persisted.
 const eventTimezoneSchema = z.string().max(CALENDAR_TIMEZONE_MAX_LENGTH).refine(isIanaTimezone, { message: 'Invalid IANA timezone' }).optional()
 
+// Not persisted, collaborative calendars only. true: notify every member who can read the events; false: nobody;
+// absent: the members who enabled `notifyOnEvents`.
+const notifyMembersSchema = z.boolean().optional()
+
 // Comma separated sources of a listing: `personal` and/or collaborative calendar ids, e.g. `personal,3,5`.
 const calendarSourcesSchema = z
   .string()
@@ -76,6 +80,7 @@ export const createCalendarEventSchema = z
     busyStatus: busyStatusSchema.optional(),
     // Not persisted: writes the event even if it overlaps other busy events (never those of a `block` calendar).
     ignoreConflicts: z.boolean().optional(),
+    notifyMembers: notifyMembersSchema,
     timezone: eventTimezoneSchema
   })
   .refine(hasValidRange, {
@@ -100,13 +105,21 @@ export const updateCalendarEventSchema = z
     allDay: z.boolean().optional(),
     busyStatus: busyStatusSchema.optional(),
     ignoreConflicts: z.boolean().optional(),
+    notifyMembers: notifyMembersSchema,
     timezone: eventTimezoneSchema
   })
-  .refine((value) => Object.keys(value).some((key) => !['ignoreConflicts', 'calendarId', 'timezone'].includes(key)), {
+  .refine((value) => Object.keys(value).some((key) => !['ignoreConflicts', 'calendarId', 'timezone', 'notifyMembers'].includes(key)), {
     message: 'At least one field must be provided'
   })
 
 export type UpdateCalendarEventDto = z.infer<typeof updateCalendarEventSchema>
+
+export const deleteCalendarEventQuerySchema = z.object({
+  // Same meaning as in the body of a creation or an update.
+  notifyMembers: booleanFromStringSchema.optional()
+})
+
+export type DeleteCalendarEventQueryDto = z.infer<typeof deleteCalendarEventQuerySchema>
 
 export const calendarConflictsSchema = z
   .object({

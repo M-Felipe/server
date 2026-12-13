@@ -6,12 +6,14 @@ import type { UserModel } from '../../users/models/user.model.js'
 import { CALENDAR_ROLE, CALENDAR_SCOPE, type CalendarRole, PERSONAL_CALENDAR } from '../constants/calendar.js'
 import { CalendarManager } from './calendar-manager.service.js'
 import { CalendarMembersQueries } from './calendar-members-queries.service.js'
+import { CalendarNotifications } from './calendar-notifications.service.js'
 import { CalendarQueries, type CalendarConflictRow, type CalendarEventRow } from './calendar-queries.service.js'
 
 describe(CalendarManager.name, () => {
   let manager: CalendarManager
   let queries: Mocked<CalendarQueries>
   let membersQueries: Mocked<CalendarMembersQueries>
+  let notifications: Mocked<CalendarNotifications>
 
   const user = { id: 7, isAdmin: false } as unknown as UserModel
   const admin = { id: 1, isAdmin: true } as unknown as UserModel
@@ -102,12 +104,14 @@ describe(CalendarManager.name, () => {
             findPreferences: vi.fn(),
             upsertPreference: vi.fn()
           }
-        }
+        },
+        { provide: CalendarNotifications, useValue: { eventChanged: vi.fn() } }
       ]
     }).compile()
     manager = module.get(CalendarManager)
     queries = module.get(CalendarQueries)
     membersQueries = module.get(CalendarMembersQueries)
+    notifications = module.get(CalendarNotifications)
   })
 
   beforeEach(() => {
@@ -122,6 +126,55 @@ describe(CalendarManager.name, () => {
 
   it('should be defined', () => {
     expect(manager).toBeDefined()
+  })
+
+  describe('notifications', () => {
+    const existing = makeEvent()
+    const slot = { startAt: existing.startAt, endAt: existing.endAt, allDay: false }
+
+    beforeEach(() => {
+      queries.findById.mockResolvedValue(existing)
+      queries.update.mockImplementation(async (_id, _scope, values: any) => makeEvent(values))
+      queries.delete.mockResolvedValue(true)
+    })
+
+    it('should pass the creation and the deletion on with notifyMembers', async () => {
+      await manager.create(user, { title: 'x', ...slot, notifyMembers: true })
+      expect(notifications.eventChanged).toHaveBeenLastCalledWith(user, 'calendar_event_created', expect.anything(), expect.anything(), true)
+      expect(queries.create.mock.calls[0][0]).not.toHaveProperty('notifyMembers')
+
+      await manager.delete(user, 10, false)
+      expect(notifications.eventChanged).toHaveBeenLastCalledWith(user, 'calendar_event_deleted', expect.anything(), existing, false)
+    })
+
+    it.each([
+      ['title', { title: 'Renamed' }],
+      ['start', { startAt: new Date('2026-03-10T08:00:00Z') }],
+      ['end', { endAt: new Date('2026-03-10T11:00:00Z') }],
+      ['all-day flag', { allDay: true }],
+      ['location', { location: 'Room 2' }],
+      ['meeting URL', { meetingUrl: null }]
+    ])('should notify a change of the %s', async (_field, dto) => {
+      await manager.update(user, 10, dto)
+      expect(notifications.eventChanged).toHaveBeenCalledWith(user, 'calendar_event_updated', expect.anything(), expect.anything(), undefined)
+    })
+
+    it.each([
+      ['description', { description: 'other' }],
+      ['busy status', { busyStatus: 'free' as const }],
+      ['same values', { title: existing.title, location: existing.location, startAt: existing.startAt }]
+    ])('should only notify a change of the %s on request', async (_field, dto) => {
+      await manager.update(user, 10, dto)
+      expect(notifications.eventChanged).not.toHaveBeenCalled()
+      await manager.update(user, 10, { ...dto, notifyMembers: true })
+      expect(notifications.eventChanged).toHaveBeenCalledWith(user, 'calendar_event_updated', expect.anything(), expect.anything(), true)
+    })
+
+    it('should notify nothing when the write fails', async () => {
+      queries.delete.mockResolvedValue(false)
+      await expectHttpError(manager.delete(user, 10, true), HttpStatus.NOT_FOUND)
+      expect(notifications.eventChanged).not.toHaveBeenCalled()
+    })
   })
 
   describe('calendars', () => {

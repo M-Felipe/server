@@ -45,5 +45,18 @@ export const ja = {
   'New Version Available': '新しいバージョンが利用可能です',
   'You receive this notification because you are the administrator of this server.':
     'あなたがこのサーバーの管理者であるため、この通知を受け取っています。',
-  'A new update is available': '新しいアップデートが利用可能です'
+  'A new update is available': '新しいアップデートが利用可能です',
+  Calendar: 'Calendar',
+  'Your role': 'Your role',
+  'Free/Busy': 'Free/Busy',
+  Viewer: 'Viewer',
+  Editor: 'Editor',
+  Manager: 'Manager',
+  'You now have access to the calendar': 'You now have access to the calendar',
+  'You no longer have access to the calendar': 'You no longer have access to the calendar',
+  'Your role has been changed on the calendar': 'Your role has been changed on the calendar',
+  'This calendar has been deleted': 'This calendar has been deleted',
+  'A new event has been scheduled': 'A new event has been scheduled',
+  'An event has been updated': 'An event has been updated',
+  'An event has been deleted': 'An event has been deleted'
 } as const

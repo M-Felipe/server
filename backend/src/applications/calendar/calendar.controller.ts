@@ -13,6 +13,8 @@ import {
   calendarConflictsSchema,
   type CreateCalendarEventDto,
   createCalendarEventSchema,
+  type DeleteCalendarEventQueryDto,
+  deleteCalendarEventQuerySchema,
   type ListCalendarEventsDto,
   listCalendarEventsSchema,
   type UpdateCalendarEventDto,
@@ -83,7 +85,11 @@ export class CalendarController {
 
   @Delete(`${CALENDAR_ROUTE.EVENTS}/:id`)
   @HttpCode(HttpStatus.NO_CONTENT)
-  delete(@GetUser() user: UserModel, @Param('id', { schema: integerFromStringSchema }) id: number): Promise<void> {
-    return this.calendarManager.delete(user, id)
+  delete(
+    @GetUser() user: UserModel,
+    @Param('id', { schema: integerFromStringSchema }) id: number,
+    @Query({ schema: deleteCalendarEventQuerySchema }) query: DeleteCalendarEventQueryDto
+  ): Promise<void> {
+    return this.calendarManager.delete(user, id, query.notifyMembers)
   }
 }

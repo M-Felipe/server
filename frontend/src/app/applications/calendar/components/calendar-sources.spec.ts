@@ -1,5 +1,6 @@
 import { signal } from '@angular/core'
 import { ComponentFixture, TestBed } from '@angular/core/testing'
+import { ActivatedRoute, convertToParamMap, Router } from '@angular/router'
 import { provideL10nTranslation } from 'angular-l10n'
 import { BehaviorSubject, of, throwError } from 'rxjs'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -9,6 +10,7 @@ import { UserService } from '../../users/user.service'
 import { CALENDAR_COLOR_SWATCHES, CALENDAR_STORAGE_KEY, CALENDAR_VIEW_MODE } from '../calendar.constants'
 import type { CalendarSource, CalendarViewMode } from '../interfaces/calendar.interface'
 import { CalendarEventModel } from '../models/calendar-event.model'
+import { CalendarService } from '../services/calendar.service'
 import { CalendarStateService } from '../services/calendar-state.service'
 import { makeCollaborativeSource, makeEvent, makeMaskedEventDto, makePersonalSource, makePreferences } from '../testing/calendar-test.utils'
 import { CalendarSourcesPanelComponent } from './calendar-sources-panel.component'
@@ -78,6 +80,9 @@ describe('Calendar sources', () => {
           schema: [{ locale: { language: 'en' } }]
         }),
         { provide: CalendarStateService, useValue: state },
+        { provide: CalendarService, useValue: {} },
+        { provide: ActivatedRoute, useValue: { queryParamMap: of(convertToParamMap({})) } },
+        { provide: Router, useValue: {} },
         { provide: LayoutService, useValue: layout },
         { provide: NavbarSearchService, useValue: { viewFilter: signal('') } },
         { provide: UserService, useValue: { userHavePermission: () => admin } }

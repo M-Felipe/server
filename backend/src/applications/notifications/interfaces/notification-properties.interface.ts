@@ -1,4 +1,5 @@
 import type { ACTION } from '../../../common/constants.js'
+import type { CalendarRole } from '../../calendar/constants/calendar.js'
 import type { Owner } from '../../users/interfaces/owner.interface.js'
 import type { UserModel } from '../../users/models/user.model.js'
 import type { NOTIFICATION_APP } from '../constants/notifications.js'
@@ -10,13 +11,28 @@ interface NotificationContentBase {
   externalUrl?: string
 }
 
+/* Extra properties of a calendar notification. Its `url` is the deep link, relative to the application. */
+export interface CalendarNotificationProps {
+  calendarId: number
+  calendarName: string
+  eventId?: number
+  eventTitle?: string
+  // ISO instant; an all-day event is a civil day in UTC
+  startAt?: string
+  allDay?: boolean
+  // timezone of the calendar, to display `startAt`
+  timezone?: string
+  role?: CalendarRole
+  actor?: Pick<UserModel, 'id' | 'login' | 'fullName'>
+}
+
 type NotificationAppWithoutUrl = NOTIFICATION_APP.LINKS | NOTIFICATION_APP.UPDATE_AVAILABLE
 
 export type NotificationContentFor<T extends NOTIFICATION_APP = NOTIFICATION_APP> = {
   [App in T]: NotificationContentBase & {
     app: App
     url: App extends NotificationAppWithoutUrl ? null : string
-  }
+  } & (App extends NOTIFICATION_APP.CALENDAR ? CalendarNotificationProps : unknown)
 }[T]
 
 export type NotificationContent = NotificationContentFor
@@ -35,7 +51,7 @@ type NotificationAppWithoutOptions = NOTIFICATION_APP.AUTH_2FA | NOTIFICATION_AP
 type NotificationOptionsFor<App extends NOTIFICATION_APP> = NotificationOptions &
   (App extends NOTIFICATION_APP.COMMENTS
     ? { author: UserModel; content: string }
-    : App extends NOTIFICATION_APP.UNLOCK_REQUEST
+    : App extends NOTIFICATION_APP.UNLOCK_REQUEST | NOTIFICATION_APP.CALENDAR
       ? { author: UserModel }
       : App extends NOTIFICATION_APP.SPACE_ROOTS
         ? { author: UserModel; action: ACTION }

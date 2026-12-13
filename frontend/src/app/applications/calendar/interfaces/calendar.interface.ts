@@ -152,6 +152,8 @@ export interface CreateCalendarEventPayload {
   busyStatus?: CalendarBusyStatus
   // Not stored: writes the event even if it overlaps other busy events
   ignoreConflicts?: boolean
+  // Not stored, collaborative calendars only. true: every member; false: nobody; absent: the members who asked for it
+  notifyMembers?: boolean
   // Not stored: IANA timezone of the personal all-day events in the conflict check
   timezone?: string
 }

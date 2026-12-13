@@ -45,5 +45,18 @@ export const hu = {
   'New Version Available': 'Új verzió érhető el',
   'You receive this notification because you are the administrator of this server.':
     'Azért kapta ezt az értesítést, mert Ön ennek a kiszolgálónak a rendszergazdája.',
-  'A new update is available': 'Új frissítés érhető el'
+  'A new update is available': 'Új frissítés érhető el',
+  Calendar: 'Calendar',
+  'Your role': 'Your role',
+  'Free/Busy': 'Free/Busy',
+  Viewer: 'Viewer',
+  Editor: 'Editor',
+  Manager: 'Manager',
+  'You now have access to the calendar': 'You now have access to the calendar',
+  'You no longer have access to the calendar': 'You no longer have access to the calendar',
+  'Your role has been changed on the calendar': 'Your role has been changed on the calendar',
+  'This calendar has been deleted': 'This calendar has been deleted',
+  'A new event has been scheduled': 'A new event has been scheduled',
+  'An event has been updated': 'An event has been updated',
+  'An event has been deleted': 'An event has been deleted'
 } as const

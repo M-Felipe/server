@@ -34,11 +34,22 @@
         </div>
       </div>
       <div class="pb-2 px-2">
-        <div><span l10nTranslate>{{ n.content.event }}</span>:&nbsp;<b class="cursor-pointer btn-link" (click)="goto(n)">{{ n.content.element }}</b>
+        <div class="text-break"><span l10nTranslate>{{ n.content.event }}</span>:&nbsp;<b class="cursor-pointer btn-link"
+             role="button"
+             tabindex="0"
+             (click)="goto(n)"
+             (keydown.enter)="goto(n)"
+             (keydown.space)="$event.preventDefault(); goto(n)">{{ n.content.element }}</b>
         </div>
+        @if (n.eventDate) {
+          <div class="notification-event-date fs-xs">{{ formatEventDate(n.eventDate) }}</div>
+        }
+        @if (n.roleKey) {
+          <div class="notification-role fs-xs" l10nTranslate>{{ n.roleKey }}</div>
+        }
         <div class="d-flex fs-xs pt-1" [class.text-muted]="!n.soonRead">
           <div>{{ n.createdAt | amTimeAgo }}</div>
-          <div class="ms-auto">
+          <div class="ms-auto ps-2 text-end text-break">
             @if (n.appIcon) {
               <svg [lucideIcon]="n.appIcon"></svg>
             }

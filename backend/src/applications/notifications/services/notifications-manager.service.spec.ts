@@ -18,7 +18,8 @@ vi.mock('../mails/models.js', () => ({
   spaceRootMail: vi.fn(() => ['spaceRoot title', 'spaceRoot html']),
   shareMail: vi.fn(() => ['share title', 'share html']),
   linkMail: vi.fn(() => ['link title', 'link html']),
-  syncMail: vi.fn(() => ['sync title', 'sync html'])
+  syncMail: vi.fn(() => ['sync title', 'sync html']),
+  calendarMail: vi.fn(() => ['calendar title', 'calendar html'])
 }))
 
 vi.mock('../../users/utils/avatar.js', () => ({
@@ -241,7 +242,8 @@ describe(NotificationsManager.name, () => {
         fn: 'linkMail',
         options: { author: { id: 4, login: 'w' }, linkUUID: 'uuid', action: 'D' }
       },
-      { name: 'SYNC', app: NOTIFICATION_APP.SYNC, fn: 'syncMail', options: { action: 'E' } }
+      { name: 'SYNC', app: NOTIFICATION_APP.SYNC, fn: 'syncMail', options: { action: 'E' } },
+      { name: 'CALENDAR', app: NOTIFICATION_APP.CALENDAR, fn: 'calendarMail', options: { author: { id: 5, login: 'v' } } }
     ] as const
 
     it.each(cases)('uses $fn for $name', ({ app, fn, options }) => {
