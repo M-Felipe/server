@@ -96,7 +96,11 @@ describe('Calendar (e2e)', () => {
         scope: 'personal',
         name: 'Personal',
         canCreate: true,
-        isManager: false
+        isManager: false,
+        visibleInOverlay: true,
+        colorOverride: null,
+        includeInConflictCheck: true,
+        notifyOnEvents: false
       }
     ])
   })
@@ -125,7 +129,7 @@ describe('Calendar (e2e)', () => {
     expect(typeof content.createdAt).toBe('string')
     expect(Number.isNaN(Date.parse(content.createdAt))).toBe(false)
     // Ownership is not exposed by the API: verify the stored row directly.
-    const row = await calendarQueries.findPersonalById(userTest.id, content.id)
+    const row = await calendarQueries.findById(content.id)
     expect(row).toBeDefined()
     expect(row).toMatchObject({
       ownerId: userTest.id,
@@ -164,7 +168,7 @@ describe('Calendar (e2e)', () => {
       allDay: false,
       scope: 'personal'
     })
-    const row = await calendarQueries.findPersonalById(userTest.id, timedEventId)
+    const row = await calendarQueries.findById(timedEventId)
     expect(row).toMatchObject({ title: updatedTitle, updatedByUserId: userTest.id })
   })
 
@@ -266,7 +270,7 @@ describe('Calendar (e2e)', () => {
     expect(content.allDay).toBe(true)
     expect(content.startAt).toBe('2026-08-10T00:00:00.000Z')
     expect(content.endAt).toBe('2026-08-11T00:00:00.000Z')
-    const row = await calendarQueries.findPersonalById(userTest.id, content.id)
+    const row = await calendarQueries.findById(content.id)
     expect(row?.startAt.toISOString()).toBe('2026-08-10T00:00:00.000Z')
     expect(row?.endAt.toISOString()).toBe('2026-08-11T00:00:00.000Z')
   })
@@ -408,11 +412,18 @@ describe('Calendar (e2e)', () => {
     }
   })
 
-  it('returns 403 for a guest, even with calendar_access stored on the account', async () => {
-    const guest = await createTestUser(USER_PERMISSION.CALENDAR, USER_ROLE.GUEST)
+  it('gives the calendar application to a guest, without any personal calendar', async () => {
+    const guest = await createTestUser('', USER_ROLE.GUEST)
     const { access } = await authManager.getTokens(guest)
+    const slot = { startAt: '2026-03-10T09:00:00.000Z', endAt: '2026-03-10T10:00:00.000Z' }
 
-    expect((await getCalendars(access)).statusCode).toEqual(403)
+    const calendars = await getCalendars(access)
+    expect(calendars.statusCode).toEqual(200)
+    expect(calendars.json()).toEqual([])
+    expect((await getEvents(access, '2026-03-01T00:00:00.000Z', '2026-03-31T00:00:00.000Z')).statusCode).toEqual(403)
+    expect((await createEvent({ title: `${titlePrefix}-guest`, ...slot }, access)).statusCode).toEqual(403)
+    const conflicts = await app.inject({ method: 'POST', url: `${EVENTS_URL}/${CALENDAR_ROUTE.CONFLICTS}`, headers: authHeader(access), body: slot })
+    expect(conflicts.statusCode).toEqual(403)
   })
 
   it('returns 403 for a user without the calendar_access permission', async () => {
@@ -437,11 +448,11 @@ describe('Calendar (e2e)', () => {
     const res = await createEvent({ title: `${titlePrefix}-cascade`, startAt: '2026-11-01T09:00:00.000Z', endAt: '2026-11-01T10:00:00.000Z' }, access)
     expect(res.statusCode).toEqual(201)
     const eventId = res.json().id as number
-    expect(await calendarQueries.findPersonalById(owner.id, eventId)).toBeDefined()
+    expect(await calendarQueries.findById(eventId)).toBeDefined()
 
     await deleteTestUser(owner)
 
-    expect(await calendarQueries.findPersonalById(owner.id, eventId)).toBeUndefined()
+    expect(await calendarQueries.findById(eventId)).toBeUndefined()
     // The row must be gone for everyone, not only hidden from its former owner.
     expect((await getEvent(tokens.access, eventId)).statusCode).toEqual(404)
   })
@@ -482,7 +493,7 @@ describe('Calendar (e2e)', () => {
       expect(res.statusCode).toEqual(201)
       first = res.json()
       expect(first.busyStatus).toBe('busy')
-      expect((await calendarQueries.findPersonalById(owner.id, first.id))?.busyStatus).toBe('busy')
+      expect((await calendarQueries.findById(first.id))?.busyStatus).toBe('busy')
     })
 
     it('answers 409 with the conflicting events and stores nothing', async () => {
@@ -490,7 +501,20 @@ describe('Calendar (e2e)', () => {
       expect(res.statusCode).toEqual(409)
       expect(res.json()).toEqual({
         code: 'CALENDAR_CONFLICT_WARNING',
-        conflicts: [{ id: first.id, title: `${titlePrefix}-conflict`, startAt: at('09:00'), endAt: at('10:00'), allDay: false }]
+        conflicts: [
+          {
+            id: first.id,
+            calendarId: null,
+            calendarName: 'Personal',
+            calendarColor: '#1c68b0',
+            title: `${titlePrefix}-conflict`,
+            startAt: at('09:00'),
+            endAt: at('10:00'),
+            allDay: false,
+            busyStatus: 'busy',
+            masked: false
+          }
+        ]
       })
       expect(await countEvents()).toBe(1)
     })
@@ -548,8 +572,9 @@ describe('Calendar (e2e)', () => {
       const excluded = await checkConflicts({ startAt: at('09:00'), endAt: at('11:00'), excludeEventId: first.id })
       expect(conflictIds(excluded)).not.toContain(first.id)
 
-      expect((await checkConflicts({ startAt: at('11:00'), endAt: at('12:00') })).json()).toEqual({ conflicts: [] })
-      expect((await checkConflicts({ startAt: at('09:00'), endAt: at('11:00'), busyStatus: 'free' })).json()).toEqual({ conflicts: [] })
+      const none = { blocking: false, conflicts: [] }
+      expect((await checkConflicts({ startAt: at('11:00'), endAt: at('12:00') })).json()).toEqual(none)
+      expect((await checkConflicts({ startAt: at('09:00'), endAt: at('11:00'), busyStatus: 'free' })).json()).toEqual(none)
     })
 
     it('keeps the conflicts private to the owner, even from an administrator', async () => {

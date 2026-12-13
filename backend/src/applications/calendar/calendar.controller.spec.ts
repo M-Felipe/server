@@ -24,7 +24,9 @@ describe(CalendarController.name, () => {
     create: vi.fn(),
     update: vi.fn(),
     delete: vi.fn(),
-    getConflicts: vi.fn()
+    getConflicts: vi.fn(),
+    preferences: vi.fn(),
+    updatePreference: vi.fn()
   } as unknown as Mocked<CalendarManager>
 
   beforeAll(async () => {
@@ -44,9 +46,9 @@ describe(CalendarController.name, () => {
     expect(controller).toBeDefined()
   })
 
-  it('calendars returns the manager result for the user', () => {
-    manager.calendars.mockReturnValue([PERSONAL_CALENDAR])
-    expect(controller.calendars(user)).toEqual([PERSONAL_CALENDAR])
+  it('calendars returns the manager result for the user', async () => {
+    manager.calendars.mockResolvedValue([PERSONAL_CALENDAR])
+    await expect(controller.calendars(user)).resolves.toEqual([PERSONAL_CALENDAR])
     expect(manager.calendars).toHaveBeenCalledTimes(1)
     expect(manager.calendars).toHaveBeenCalledWith(user)
   })
@@ -56,7 +58,14 @@ describe(CalendarController.name, () => {
     manager.list.mockResolvedValue([event])
     await expect(controller.list(user, query)).resolves.toEqual([event])
     expect(manager.list).toHaveBeenCalledTimes(1)
-    expect(manager.list).toHaveBeenCalledWith(user, query.from, query.to)
+    expect(manager.list).toHaveBeenCalledWith(user, query.from, query.to, undefined)
+  })
+
+  it('list forwards the requested calendars', async () => {
+    const query = { from: new Date('2026-03-01T00:00:00Z'), to: new Date('2026-04-01T00:00:00Z'), calendarIds: ['personal' as const, 3] }
+    manager.list.mockResolvedValue([])
+    await controller.list(user, query)
+    expect(manager.list).toHaveBeenCalledWith(user, query.from, query.to, ['personal', 3])
   })
 
   it('get forwards the user and the event id', async () => {
@@ -97,12 +106,24 @@ describe(CalendarController.name, () => {
     expect(manager.getConflicts).toHaveBeenCalledWith(user, dto)
   })
 
+  it('forwards the preferences calls', async () => {
+    const dto = { sourceKey: 'personal' as const, visibleInOverlay: false }
+    manager.preferences.mockResolvedValue([])
+    manager.updatePreference.mockResolvedValue(event)
+    await expect(controller.preferences(user)).resolves.toEqual([])
+    await expect(controller.updatePreference(user, dto)).resolves.toBe(event)
+    expect(manager.preferences).toHaveBeenCalledWith(user)
+    expect(manager.updatePreference).toHaveBeenCalledWith(user, dto)
+  })
+
   it('the conflicts query answers 200 (it creates nothing)', () => {
     expect(Reflect.getMetadata(HTTP_CODE_METADATA, CalendarController.prototype.getConflicts)).toBe(HttpStatus.OK)
   })
 
   it.each([
     ['calendars', RequestMethod.GET, CALENDAR_ROUTE.CALENDARS],
+    ['preferences', RequestMethod.GET, CALENDAR_ROUTE.PREFERENCES],
+    ['updatePreference', RequestMethod.PUT, CALENDAR_ROUTE.PREFERENCES],
     ['getConflicts', RequestMethod.POST, `${CALENDAR_ROUTE.EVENTS}/${CALENDAR_ROUTE.CONFLICTS}`],
     ['list', RequestMethod.GET, CALENDAR_ROUTE.EVENTS],
     ['get', RequestMethod.GET, `${CALENDAR_ROUTE.EVENTS}/:id`],

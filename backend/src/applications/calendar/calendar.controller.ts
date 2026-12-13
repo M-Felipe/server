@@ -1,4 +1,4 @@
-import { Body, Controller, Delete, Get, HttpCode, HttpStatus, Param, Patch, Post, Query, UseGuards } from '@nestjs/common'
+import { Body, Controller, Delete, Get, HttpCode, HttpStatus, Param, Patch, Post, Put, Query, UseGuards } from '@nestjs/common'
 import { integerFromStringSchema } from '../../configuration/config.schema.js'
 import { USER_PERMISSION, USER_ROLE } from '../users/constants/user.js'
 import { UserHavePermission } from '../users/decorators/permissions.decorator.js'
@@ -18,7 +18,9 @@ import {
   type UpdateCalendarEventDto,
   updateCalendarEventSchema
 } from './dto/calendar-event.dto.js'
-import type { CalendarConflicts, CalendarEventProps, CalendarSource } from './interfaces/calendar-event-props.interface.js'
+import { type UpdateCalendarPreferenceDto, updateCalendarPreferenceSchema } from './dto/calendar-preference.dto.js'
+import type { CalendarConflicts, CalendarEventListItem, CalendarEventProps, CalendarSource } from './interfaces/calendar-event-props.interface.js'
+import type { CalendarPreferenceProps } from './interfaces/calendar-preference-props.interface.js'
 import { CalendarManager } from './services/calendar-manager.service.js'
 
 @Controller(CALENDAR_ROUTE.BASE)
@@ -29,13 +31,26 @@ export class CalendarController {
   constructor(private readonly calendarManager: CalendarManager) {}
 
   @Get(CALENDAR_ROUTE.CALENDARS)
-  calendars(@GetUser() user: UserModel): CalendarSource[] {
+  calendars(@GetUser() user: UserModel): Promise<CalendarSource[]> {
     return this.calendarManager.calendars(user)
   }
 
+  @Get(CALENDAR_ROUTE.PREFERENCES)
+  preferences(@GetUser() user: UserModel): Promise<CalendarPreferenceProps[]> {
+    return this.calendarManager.preferences(user)
+  }
+
+  @Put(CALENDAR_ROUTE.PREFERENCES)
+  updatePreference(
+    @GetUser() user: UserModel,
+    @Body({ schema: updateCalendarPreferenceSchema }) preferenceDto: UpdateCalendarPreferenceDto
+  ): Promise<CalendarPreferenceProps> {
+    return this.calendarManager.updatePreference(user, preferenceDto)
+  }
+
   @Get(CALENDAR_ROUTE.EVENTS)
-  list(@GetUser() user: UserModel, @Query({ schema: listCalendarEventsSchema }) query: ListCalendarEventsDto): Promise<CalendarEventProps[]> {
-    return this.calendarManager.list(user, query.from, query.to)
+  list(@GetUser() user: UserModel, @Query({ schema: listCalendarEventsSchema }) query: ListCalendarEventsDto): Promise<CalendarEventListItem[]> {
+    return this.calendarManager.list(user, query.from, query.to, query.calendarIds)
   }
 
   @Get(`${CALENDAR_ROUTE.EVENTS}/:id`)

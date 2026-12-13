@@ -38,7 +38,9 @@ export enum USER_PERMISSION {
 export enum GUEST_PERMISSION {
   SPACES = USER_PERMISSION.SPACES,
   SHARES = USER_PERMISSION.SHARES,
-  WEBDAV = USER_PERMISSION.WEBDAV
+  WEBDAV = USER_PERMISSION.WEBDAV,
+  // Guests only take part in the collaborative calendars they are members of: they have no personal calendar.
+  CALENDAR = USER_PERMISSION.CALENDAR
 }
 
 export enum USER_ONLINE_STATUS {

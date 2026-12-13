@@ -71,14 +71,20 @@ export type CalendarBusyStatus = (typeof CALENDAR_BUSY_STATUS)[keyof typeof CALE
 /* Error code of the 409 returned when a busy event overlaps others; the client can resend with `ignoreConflicts`. */
 export const CALENDAR_CONFLICT_WARNING = 'CALENDAR_CONFLICT_WARNING'
 
-/* Hard cap on the number of conflicting events reported. */
-export const CALENDAR_MAX_CONFLICT_RESULTS = 10
+/* Error code of the 409 returned when a busy event overlaps an event of a `block` calendar: it cannot be overridden. */
+export const CALENDAR_CONFLICT_BLOCKED = 'CALENDAR_CONFLICT_BLOCKED'
+
+/* Hard cap on the number of conflicting events reported, all calendars together; the blocking ones come first. */
+export const CALENDAR_MAX_CONFLICT_RESULTS = 20
 
 /* Maximum inclusive window allowed when listing events. */
 export const CALENDAR_MAX_WINDOW_DAYS = 180
 
 /* Hard cap on the number of events returned by a single listing (protects the API and the DB from unbounded results). */
 export const CALENDAR_MAX_LIST_RESULTS = 5000
+
+/* Hard cap on the number of sources requested by a single listing. */
+export const CALENDAR_MAX_LIST_SOURCES = 100
 
 /* The personal calendar is implicit: it is derived from the owner, not stored in a table. */
 export const PERSONAL_CALENDAR: CalendarSource = {

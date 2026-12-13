@@ -382,4 +382,71 @@ describe('Calendar event DTO schemas', () => {
       expect(listCalendarEventsSchema.safeParse({ to: '2026-03-08T00:00:00Z' }).success).toBe(false)
     })
   })
+
+  describe('calendarId', () => {
+    const timed = { title: 'Meeting', startAt: '2026-03-10T09:00:00Z', endAt: '2026-03-10T10:00:00Z' }
+
+    it.each([3, null])('should accept calendarId %j on create and update', (calendarId) => {
+      expect(createCalendarEventSchema.safeParse({ ...timed, calendarId }).data).toMatchObject({ calendarId })
+      expect(updateCalendarEventSchema.safeParse({ title: 'x', calendarId }).data).toEqual({ title: 'x', calendarId })
+    })
+
+    it.each([0, -1, 1.5, '3', 'personal'])('should reject the invalid calendarId %j', (calendarId) => {
+      expect(createCalendarEventSchema.safeParse({ ...timed, calendarId }).success).toBe(false)
+      expect(updateCalendarEventSchema.safeParse({ title: 'x', calendarId }).success).toBe(false)
+    })
+
+    it('should reject an update carrying only calendarId (an event cannot be moved)', () => {
+      expect(updateCalendarEventSchema.safeParse({ calendarId: 3 }).success).toBe(false)
+      expect(updateCalendarEventSchema.safeParse({ calendarId: null, ignoreConflicts: true }).success).toBe(false)
+    })
+  })
+
+  describe('calendarIds of the listing', () => {
+    const window = { from: '2026-03-01T00:00:00Z', to: '2026-04-01T00:00:00Z' }
+
+    it.each([
+      ['3', [3]],
+      ['personal', ['personal']],
+      ['personal,3,5', ['personal', 3, 5]],
+      [' personal , 3 ', ['personal', 3]]
+    ])('should parse %j', (calendarIds, expected) => {
+      expect(listCalendarEventsSchema.safeParse({ ...window, calendarIds }).data!.calendarIds).toEqual(expected)
+    })
+
+    it.each(['', ',', '3,', '0', '-1', '1.5', 'cal:3', 'Personal', 'abc', '99999999999999999999', Array(101).fill('1').join(',')])(
+      'should reject %j',
+      (calendarIds) => {
+        expect(listCalendarEventsSchema.safeParse({ ...window, calendarIds }).success).toBe(false)
+      }
+    )
+
+    it('should reject a repeated query parameter', () => {
+      expect(listCalendarEventsSchema.safeParse({ ...window, calendarIds: ['1', '2'] }).success).toBe(false)
+    })
+  })
+})
+
+describe('destination and timezone of the conflicts', () => {
+  const slot = { startAt: '2026-03-10T09:00:00Z', endAt: '2026-03-10T10:00:00Z' }
+
+  it('should accept a destination calendar or none', () => {
+    for (const calendarId of [undefined, null, 3]) {
+      expect(calendarConflictsSchema.safeParse({ ...slot, calendarId }).success).toBe(true)
+    }
+    for (const calendarId of [0, -1, 1.5, '3', 'personal']) {
+      expect(calendarConflictsSchema.safeParse({ ...slot, calendarId }).success).toBe(false)
+    }
+  })
+
+  it('should accept an IANA timezone on the writes, which is not a change by itself', () => {
+    const create = { title: 'T', ...slot }
+    expect(createCalendarEventSchema.safeParse({ ...create, timezone: 'America/Sao_Paulo' }).success).toBe(true)
+    expect(updateCalendarEventSchema.safeParse({ title: 'T', timezone: 'Asia/Tokyo' }).success).toBe(true)
+    expect(updateCalendarEventSchema.safeParse({ timezone: 'Asia/Tokyo' }).success).toBe(false)
+    for (const timezone of ['Mars/Olympus', '+02:00']) {
+      expect(createCalendarEventSchema.safeParse({ ...create, timezone }).success).toBe(false)
+      expect(updateCalendarEventSchema.safeParse({ title: 'T', timezone }).success).toBe(false)
+    }
+  })
 })

@@ -160,7 +160,11 @@ describe('Collaborative calendars (e2e)', () => {
         isManager: false,
         conflictPolicy: 'block',
         linkedSpaceId: spaceId,
-        memberCount: 3
+        memberCount: 3,
+        visibleInOverlay: true,
+        colorOverride: null,
+        includeInConflictCheck: true,
+        notifyOnEvents: false
       }
     ])
     expect((await getSources(owner)).json()[0]).toMatchObject({ role: CALENDAR_ROLE.MANAGER, isManager: true, canCreate: true })

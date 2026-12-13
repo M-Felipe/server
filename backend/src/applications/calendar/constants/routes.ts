@@ -6,5 +6,6 @@ export const CALENDAR_ROUTE = {
   COLLABORATIVE: 'collaborative',
   LEAVE: 'leave',
   EVENTS: 'events',
-  CONFLICTS: 'conflicts'
+  CONFLICTS: 'conflicts',
+  PREFERENCES: 'preferences'
 } as const

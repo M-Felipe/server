@@ -1,6 +1,6 @@
 import path from 'node:path'
 import { configuration } from '../../../configuration/config.environment.js'
-import { USER_ROLE } from '../constants/user.js'
+import { USER_PERMISSION, USER_ROLE } from '../constants/user.js'
 import { UserModel } from './user.model.js'
 
 describe(UserModel.name, () => {
@@ -24,6 +24,14 @@ describe(UserModel.name, () => {
     expect(defaultUser.preferences.singleClickNavigation).toBe(false)
     expect(customizedUser.preferences.showHiddenFiles).toBe(false)
     expect(customizedUser.preferences.singleClickNavigation).toBe(true)
+  })
+
+  it('gives a guest the calendar application, never its administration', () => {
+    const guest = new UserModel({ id: 1, login: 'guest', role: USER_ROLE.GUEST, permissions: USER_PERMISSION.CALENDAR_ADMIN })
+
+    expect(guest.havePermission(USER_PERMISSION.CALENDAR)).toBe(true)
+    expect(guest.havePermission(USER_PERMISSION.CALENDAR_ADMIN)).toBe(false)
+    expect(guest.havePermission(USER_PERMISSION.CALENDAR_EDIT_ALL)).toBe(false)
   })
 
   it('treats a zero or null storage quota as unlimited', () => {

@@ -15,8 +15,9 @@ import {
 import { CALENDAR_ERROR, type CalendarErrorCode } from '../constants/errors.js'
 import type { CreateCalendarDto, UpdateCalendarDto } from '../dto/calendar.dto.js'
 import type { CalendarDetails, CalendarMemberInput, CalendarSourceProps, CalendarUserSource } from '../interfaces/calendar-props.interface.js'
-import type { Calendar } from '../schemas/calendar.interface.js'
+import type { Calendar, CalendarUserPreference } from '../schemas/calendar.interface.js'
 import { MS_PER_DAY } from '../utils/dates.js'
+import { preferenceFields } from '../utils/preferences.js'
 import { CalendarMembersQueries, type UpdateCalendarValues } from './calendar-members-queries.service.js'
 
 /*
@@ -37,8 +38,11 @@ export class CalendarCollaborativeManager {
   ) {}
 
   async listCollaborative(user: UserModel): Promise<CalendarSourceProps[]> {
-    const sources = await this.membersQueries.findCollaborativeSourcesForUser(user.id, user.isAdmin)
-    return sources.map((source) => this.toSource(user, source))
+    const [sources, preferences] = await Promise.all([
+      this.membersQueries.findCollaborativeSourcesForUser(user.id, user.isAdmin),
+      this.membersQueries.findPreferences(user.id)
+    ])
+    return sources.map((source) => this.toSource(user, source, preferences))
   }
 
   async get(user: UserModel, id: number): Promise<CalendarDetails> {
@@ -259,7 +263,7 @@ export class CalendarCollaborativeManager {
     throw new HttpException({ code, message }, status)
   }
 
-  private toSource(user: UserModel, source: CalendarUserSource): CalendarSourceProps {
+  private toSource(user: UserModel, source: CalendarUserSource, preferences: CalendarUserPreference[]): CalendarSourceProps {
     const canWrite = source.enabled && CALENDAR_WRITE_ROLES.includes(source.role)
     return {
       id: calendarSourceKey(source.id),
@@ -276,7 +280,8 @@ export class CalendarCollaborativeManager {
       isManager: user.isAdmin || source.role === CALENDAR_ROLE.MANAGER,
       conflictPolicy: source.conflictPolicy,
       linkedSpaceId: source.spaceId,
-      memberCount: source.memberCount
+      memberCount: source.memberCount,
+      ...preferenceFields(preferences, source.id)
     }
   }
 

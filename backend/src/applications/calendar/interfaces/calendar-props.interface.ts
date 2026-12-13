@@ -1,6 +1,7 @@
 import type { MEMBER_TYPE } from '../../users/constants/member.js'
 import type { CalendarConflictPolicy, CalendarRole, CalendarScope, CalendarSourceKey } from '../constants/calendar.js'
 import type { Calendar } from '../schemas/calendar.interface.js'
+import type { CalendarPreferenceFields } from './calendar-preference-props.interface.js'
 
 export type CalendarProps = Pick<
   Calendar,
@@ -24,7 +25,7 @@ export interface CalendarMemberProps {
 }
 
 /* A calendar as seen by one user: the personal one or a collaborative one they are a member of. */
-export interface CalendarSourceProps {
+export interface CalendarSourceProps extends CalendarPreferenceFields {
   id: CalendarSourceKey
   calendarId: number
   scope: CalendarScope

@@ -43,7 +43,7 @@ const calendarMembersSchema = z
 
 const nameSchema = z.string().trim().min(1).max(CALENDAR_NAME_MAX_LENGTH)
 const descriptionSchema = z.string().max(CALENDAR_DESCRIPTION_MAX_LENGTH).nullish()
-const colorSchema = z.string().regex(/^#[0-9a-fA-F]{6}$/, 'Expected a #RRGGBB color')
+export const colorSchema = z.string().regex(/^#[0-9a-fA-F]{6}$/, 'Expected a #RRGGBB color')
 const timezoneSchema = z.string().max(CALENDAR_TIMEZONE_MAX_LENGTH).refine(isIanaTimezone, { message: 'Invalid IANA timezone' })
 const conflictPolicySchema = z.enum(CALENDAR_CONFLICT_POLICY)
 

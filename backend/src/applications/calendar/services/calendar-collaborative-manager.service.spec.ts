@@ -42,6 +42,7 @@ describe(CalendarCollaborativeManager.name, () => {
 
   const membersQueries = {
     findCollaborativeSourcesForUser: vi.fn(),
+    findPreferences: vi.fn(),
     findCalendarById: vi.fn(),
     findCalendarBySpaceId: vi.fn(),
     findMemberRole: vi.fn(),
@@ -82,6 +83,7 @@ describe(CalendarCollaborativeManager.name, () => {
   beforeEach(() => {
     vi.resetAllMocks()
     membersQueries.findMembers.mockResolvedValue(storedMembers)
+    membersQueries.findPreferences.mockResolvedValue([])
     membersQueries.createCalendar.mockResolvedValue({ status: 'created', id: 5 })
     membersQueries.updateCalendar.mockResolvedValue(true)
     membersQueries.replaceMembers.mockResolvedValue({ status: 'replaced' })
@@ -91,6 +93,17 @@ describe(CalendarCollaborativeManager.name, () => {
   })
 
   describe('listCollaborative', () => {
+    it('should give the stored preferences of the user with each calendar', async () => {
+      membersQueries.findCollaborativeSourcesForUser.mockResolvedValue([{ ...calendar, role: CALENDAR_ROLE.VIEWER, memberCount: 1 }])
+      membersQueries.findPreferences.mockResolvedValue([
+        { sourceKey: 'cal:5', visibleInOverlay: false, colorOverride: '#000000', includeInConflictCheck: false, notifyOnEvents: true }
+      ])
+      await expect(manager.listCollaborative(user)).resolves.toMatchObject([
+        { visibleInOverlay: false, colorOverride: '#000000', includeInConflictCheck: false, notifyOnEvents: true }
+      ])
+      expect(membersQueries.findPreferences).toHaveBeenCalledWith(user.id)
+    })
+
     const source = { ...calendar, spaceId: 2, memberCount: 3 }
 
     it.each([
@@ -116,7 +129,11 @@ describe(CalendarCollaborativeManager.name, () => {
           isManager,
           conflictPolicy: 'warn',
           linkedSpaceId: 2,
-          memberCount: 3
+          memberCount: 3,
+          visibleInOverlay: true,
+          colorOverride: null,
+          includeInConflictCheck: true,
+          notifyOnEvents: false
         }
       ])
     })
