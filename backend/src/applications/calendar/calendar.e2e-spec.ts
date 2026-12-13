@@ -129,7 +129,7 @@ describe('Calendar (e2e)', () => {
     expect(row).toBeDefined()
     expect(row).toMatchObject({
       ownerId: userTest.id,
-      spaceId: null,
+      calendarId: null,
       createdByUserId: userTest.id,
       updatedByUserId: userTest.id
     })

@@ -1,5 +1,18 @@
 export const MS_PER_DAY = 24 * 60 * 60 * 1000
 
+// `Intl` also accepts raw offsets (`+02:00`), which are not IANA timezone names.
+export function isIanaTimezone(value: string): boolean {
+  if (!/^[A-Za-z]/.test(value)) {
+    return false
+  }
+  try {
+    new Intl.DateTimeFormat('en-US', { timeZone: value })
+    return true
+  } catch {
+    return false
+  }
+}
+
 /* Truncates a date to 00:00:00.000 of its UTC calendar day. */
 export function floorUTCDate(date: Date): Date {
   return new Date(Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), date.getUTCDate()))

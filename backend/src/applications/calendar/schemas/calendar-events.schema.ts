@@ -2,13 +2,13 @@ import { sql } from 'drizzle-orm'
 import { bigint, boolean, check, datetime, index, mysqlTable, text, varchar } from 'drizzle-orm/mysql-core'
 import { collatedVarchar } from '../../../infrastructure/database/columns.js'
 import { DB_TEXT_COLLATION } from '../../../infrastructure/database/constants.js'
-import { spaces } from '../../spaces/schemas/spaces.schema.js'
 import { users } from '../../users/schemas/users.schema.js'
 import { CALENDAR_BUSY_STATUS, type CalendarBusyStatus } from '../constants/calendar.js'
+import { calendars } from './calendars.schema.js'
 
 /*
-  ownerId: defined for a personal event (spaceId must be null)
-  spaceId: defined for a space event (ownerId must be null)
+  ownerId: defined for a personal event (calendarId must be null)
+  calendarId: defined for an event of a collaborative calendar (ownerId must be null)
 */
 
 export const calendarEvents = mysqlTable(
@@ -16,7 +16,7 @@ export const calendarEvents = mysqlTable(
   {
     id: bigint('id', { mode: 'number', unsigned: true }).autoincrement().primaryKey(),
     ownerId: bigint('ownerId', { mode: 'number', unsigned: true }).references(() => users.id, { onDelete: 'cascade' }),
-    spaceId: bigint('spaceId', { mode: 'number', unsigned: true }).references(() => spaces.id, { onDelete: 'cascade' }),
+    calendarId: bigint('calendarId', { mode: 'number', unsigned: true }).references(() => calendars.id, { onDelete: 'cascade' }),
     createdByUserId: bigint('createdByUserId', { mode: 'number', unsigned: true }).references(() => users.id, {
       onDelete: 'set null'
     }),
@@ -39,12 +39,12 @@ export const calendarEvents = mysqlTable(
   },
   (table) => [
     index('owner_range').on(table.ownerId, table.startAt, table.endAt),
-    index('space_range').on(table.spaceId, table.startAt, table.endAt),
+    index('calendar_range').on(table.calendarId, table.startAt, table.endAt),
     index('created_by').on(table.createdByUserId),
     index('updated_by').on(table.updatedByUserId),
     check(
       'calendar_events_scope_check',
-      sql`(${table.ownerId} IS NOT NULL AND ${table.spaceId} IS NULL) OR (${table.ownerId} IS NULL AND ${table.spaceId} IS NOT NULL)`
+      sql`(${table.ownerId} IS NOT NULL AND ${table.calendarId} IS NULL) OR (${table.ownerId} IS NULL AND ${table.calendarId} IS NOT NULL)`
     ),
     check('calendar_events_range_check', sql`${table.endAt} > ${table.startAt}`)
   ]

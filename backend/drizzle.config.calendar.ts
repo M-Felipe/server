@@ -7,11 +7,11 @@ import { CALENDAR_MIGRATIONS_TABLE } from './src/infrastructure/database/constan
 // The dedicated history table must match the one used by the boot migration
 // (scripts/migrate.ts), otherwise the CLI would record into the official history table.
 export default defineConfig({
-  schema: './src/applications/calendar/schemas/calendar-events.schema.ts',
+  schema: './src/applications/calendar/schemas/index.ts',
   out: './migrations-calendar',
   strict: false,
   dialect: 'mysql',
   url: configLoader().mysql.url,
   migrations: { table: CALENDAR_MIGRATIONS_TABLE },
-  tablesFilter: ['calendar_events']
+  tablesFilter: ['calendar_events', 'calendars', 'calendar_members', 'calendar_user_preferences']
 } as Config)

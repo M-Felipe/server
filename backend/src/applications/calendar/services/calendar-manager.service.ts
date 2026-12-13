@@ -45,7 +45,7 @@ export class CalendarManager {
     }
     const event = await this.calendarQueries.create({
       ownerId: user.id,
-      spaceId: null,
+      calendarId: null,
       createdByUserId: user.id,
       updatedByUserId: user.id,
       title: dto.title,

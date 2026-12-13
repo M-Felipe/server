@@ -19,7 +19,7 @@ describe(CalendarManager.name, () => {
   const makeEvent = (overrides: Partial<CalendarEvent> = {}): CalendarEvent => ({
     id: 10,
     ownerId: user.id,
-    spaceId: null,
+    calendarId: null,
     createdByUserId: user.id,
     updatedByUserId: user.id,
     title: 'Meeting',
@@ -157,12 +157,12 @@ describe(CalendarManager.name, () => {
       allDay: false
     }
 
-    it('should set owner and audit fields to the user and keep spaceId null', async () => {
+    it('should set owner and audit fields to the user and keep calendarId null', async () => {
       await manager.create(user, base)
       expect(queries.create).toHaveBeenCalledTimes(1)
       expect(queries.create).toHaveBeenCalledWith({
         ownerId: user.id,
-        spaceId: null,
+        calendarId: null,
         createdByUserId: user.id,
         updatedByUserId: user.id,
         title: 'Meeting',
@@ -183,7 +183,7 @@ describe(CalendarManager.name, () => {
 
     it('should use the user id (not an admin flag) as owner when an admin creates', async () => {
       await manager.create(admin, base)
-      expect(queries.create).toHaveBeenCalledWith(expect.objectContaining({ ownerId: admin.id, spaceId: null }))
+      expect(queries.create).toHaveBeenCalledWith(expect.objectContaining({ ownerId: admin.id, calendarId: null }))
     })
 
     it('should not alter the dates of a timed event', async () => {
@@ -331,7 +331,7 @@ describe(CalendarManager.name, () => {
       const values = queries.update.mock.calls[0][2]
       expect(values.updatedByUserId).toBe(user.id)
       expect(values).not.toHaveProperty('ownerId')
-      expect(values).not.toHaveProperty('spaceId')
+      expect(values).not.toHaveProperty('calendarId')
       expect(values).not.toHaveProperty('createdByUserId')
       expect(queries.update.mock.calls[0][1]).toBe(user.id)
     })

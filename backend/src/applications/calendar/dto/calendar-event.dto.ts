@@ -1,7 +1,7 @@
 import { z } from 'zod'
 import { httpUrlSchema } from '../../../configuration/config.schema.js'
 import { CALENDAR_BUSY_STATUS, CALENDAR_MAX_WINDOW_DAYS } from '../constants/calendar.js'
-import { floorUTCDate, MS_PER_DAY, truncateToSeconds } from '../utils/dates.js'
+import { floorUTCDate, isIanaTimezone, MS_PER_DAY, truncateToSeconds } from '../utils/dates.js'
 
 // Exact instant (ISO 8601 with an explicit offset), used as-is for the listing window.
 const isoInstantSchema = z.iso.datetime({ offset: true }).transform((value) => new Date(value))
@@ -28,19 +28,6 @@ const hasValidRange = (value: { allDay: boolean; startAt: unknown; endAt: unknow
 }
 
 const busyStatusSchema = z.enum(CALENDAR_BUSY_STATUS)
-
-// `Intl` also accepts raw offsets (`+02:00`), which are not IANA timezone names.
-const isIanaTimezone = (value: string): boolean => {
-  if (!/^[A-Za-z]/.test(value)) {
-    return false
-  }
-  try {
-    new Intl.DateTimeFormat('en-US', { timeZone: value })
-    return true
-  } catch {
-    return false
-  }
-}
 
 export const createCalendarEventSchema = z
   .object({
