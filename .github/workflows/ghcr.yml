@@ -17,15 +17,35 @@ env:
   IMAGE_NAME: ghcr.io/m-felipe/server
 
 jobs:
-  # Gate: never publish an image built from a ref whose unit tests fail.
-  # Mirrors the "Lint and unit tests" job of test.yml (same runner/Node/cache and
-  # environment bootstrap) but skips lint, which test.yml already runs on push/PR.
+  # Gate: never publish an image built from a ref whose lint, unit tests or
+  # calendar end-to-end tests fail. Mirrors test.yml (lint + unit tests plus a
+  # MariaDB-backed calendar e2e run), so a tagged image only ships from a ref
+  # that already passed the same checks on push/PR.
   test:
-    name: Unit tests
+    name: Lint, unit and calendar e2e tests
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 30
     permissions:
       contents: read
+    services:
+      mariadb:
+        image: mariadb:11
+        env:
+          MARIADB_DATABASE: sync_in_test
+          MARIADB_USER: sync_in_test
+          MARIADB_PASSWORD: test-db-password
+          MARIADB_RANDOM_ROOT_PASSWORD: '1'
+        ports:
+          - 3306/tcp
+        options: >-
+          --health-cmd="healthcheck.sh --connect --innodb_initialized"
+          --health-interval=5s
+          --health-timeout=5s
+          --health-retries=10
+    env:
+      SYNCIN_AUTH_ENCRYPTIONKEY: test-encryption-key
+      SYNCIN_AUTH_TOKEN_ACCESS_SECRET: test-access-secret
+      SYNCIN_AUTH_TOKEN_REFRESH_SECRET: test-refresh-secret
 
     steps:
       - name: Checkout code
@@ -45,11 +65,40 @@ jobs:
           cp environment/environment.dist.yaml environment/environment.yaml
           sed -i "s|dataPath: /home/|dataPath: /tmp/|" environment/environment.yaml
 
+      - name: Lint
+        run: npm run lint
+
       - name: Run backend unit tests
         run: npm -w backend test
 
       - name: Run frontend unit tests
         run: npm -w frontend test
+
+      # The test environment resolves static assets to dist/static, so the build
+      # must exist before the app bootstraps inside the e2e suite.
+      - name: Build backend and frontend
+        env:
+          BUILD_SKIP_PDFJS: '1'
+        run: npm run build
+
+      - name: Configure test environment
+        env:
+          MARIADB_PORT: ${{ job.services.mariadb.ports['3306'] }}
+        run: |
+          echo "SYNCIN_MYSQL_URL=mysql://sync_in_test:test-db-password@127.0.0.1:${MARIADB_PORT}/sync_in_test" >> "$GITHUB_ENV"
+          echo "SYNCIN_APPLICATIONS_FILES_DATAPATH=${RUNNER_TEMP}/sync-in-e2e" >> "$GITHUB_ENV"
+
+      - name: Apply migrations and create Sync-in test user
+        run: |
+          npm -w backend run db:migrate
+          npm -w backend run db:migrate:calendar
+          node dist/server/infrastructure/database/scripts/create-user.js \
+            --login sync-in --password password --permissions personal_space,webdav_access,calendar_access
+
+      # Only the calendar specs run in the gate: the full e2e suite still runs in
+      # test.yml, so the image check stays focused on the area this change covers.
+      - name: Run backend calendar e2e tests
+        run: npm -w backend run test:e2e -- src/applications/calendar
 
   docker:
     name: Build and push image

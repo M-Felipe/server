@@ -63,7 +63,8 @@ export class CalendarListViewComponent {
   )
 
   onCardClick(event: CalendarEventModel) {
-    if (!event.canEdit) return
+    // A free/busy slot has nothing more to show
+    if (event.masked) return
     this.editClick.emit(event)
   }
 

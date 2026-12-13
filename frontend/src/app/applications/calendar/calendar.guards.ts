@@ -4,11 +4,11 @@ import { USER_PERMISSION } from '@sync-in-server/backend/src/applications/users/
 import { APP_PATH } from '../../app.constants'
 import { UserService } from '../users/user.service'
 
-/* The calendar needs the calendar access permission; link and guest users never have access */
+/* The calendar needs the calendar access permission; links never have access (a guest only reaches the calendars they are a member of) */
 export const calendarPermissionGuard: CanActivateFn = () => {
   const userService = inject(UserService)
   const user = userService.user
-  if (user && !user.isLink && !user.isGuest && userService.userHavePermission(USER_PERMISSION.CALENDAR)) {
+  if (user && !user.isLink && userService.userHavePermission(USER_PERMISSION.CALENDAR)) {
     return true
   }
   return inject(Router).createUrlTree([APP_PATH.HOME])

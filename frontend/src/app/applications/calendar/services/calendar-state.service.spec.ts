@@ -123,9 +123,9 @@ describe('CalendarStateService', () => {
     })
 
     it('should expose the error and no stale events when the request fails', () => {
-      api.getEvents.mockImplementationOnce(() => throwError(() => ({ error: { message: 'Forbidden' }, status: 403 })))
+      api.getEvents.mockImplementationOnce(() => throwError(() => ({ error: { message: 'Server error' }, status: 500 })))
       const state = setup()
-      expect(state.error()).toBe('Forbidden')
+      expect(state.error()).toBe('Server error')
       expect(state.events()).toEqual([])
       expect(state.loading()).toBe(false)
     })
@@ -162,6 +162,84 @@ describe('CalendarStateService', () => {
       expect(api.getCalendars).not.toHaveBeenCalled()
       expect(api.getCollaborativeSources).not.toHaveBeenCalled()
       expect(api.getPreferences).not.toHaveBeenCalled()
+    })
+  })
+
+  describe('lost access to a calendar', () => {
+    const refuse = (index: number, status: number) => {
+      api.calls[index].response$.error({ status, error: { message: `refused ${status}` } })
+      TestBed.tick()
+    }
+
+    it.each([403, 404])('should reload the calendars and list the window once more after a %s', (status) => {
+      api.getCollaborativeSources.mockReturnValueOnce(of([TEAM]))
+      const state = setup()
+      expect(api.calls[0].calendarIds).toEqual(['personal', '5'])
+
+      refuse(0, status)
+
+      expect(api.getCollaborativeSources).toHaveBeenCalledTimes(2)
+      expect(api.getPreferences).toHaveBeenCalledTimes(2)
+      expect(state.calendars()).toEqual([PERSONAL])
+      expect(state.selectedSourceKeys()).toEqual(['personal'])
+      expect(api.getEvents).toHaveBeenCalledTimes(2)
+      expect(api.calls[1].calendarIds).toEqual(['personal'])
+      expect(state.error()).toBeNull()
+      expect(state.loading()).toBe(true)
+
+      const event = makeEvent({ id: 5 })
+      api.respond(1, [event])
+      expect(state.events()).toEqual([event])
+      expect(state.loading()).toBe(false)
+    })
+
+    it('should show the error, without asking again, when the new listing is refused too', () => {
+      const state = setup()
+
+      refuse(0, 403)
+      refuse(1, 403)
+
+      expect(api.getEvents).toHaveBeenCalledTimes(2)
+      expect(api.getCollaborativeSources).toHaveBeenCalledTimes(2)
+      expect(state.error()).toBe('refused 403')
+      expect(state.loading()).toBe(false)
+
+      // the screen still works
+      state.next()
+      TestBed.tick()
+      expect(api.getEvents).toHaveBeenCalledTimes(3)
+      expect(state.error()).toBeNull()
+    })
+
+    it('should wait for the calendars before listing anything', () => {
+      const collaborative$ = new Subject<CalendarCollaborativeSource[]>()
+      api.getCollaborativeSources.mockReturnValueOnce(of([TEAM])).mockReturnValueOnce(collaborative$)
+      const state = setup()
+      refuse(0, 404)
+
+      state.ensureLoaded()
+      state.next()
+      TestBed.tick()
+      expect(api.getEvents).toHaveBeenCalledTimes(1)
+
+      collaborative$.next([])
+      collaborative$.complete()
+      TestBed.tick()
+      expect(api.getEvents).toHaveBeenCalledTimes(2)
+      expect(api.calls[1]).toMatchObject({ calendarIds: ['personal'], ...fetchWindowOf(new Date(2026, 7, 1)) })
+    })
+
+    it('should drop the recovery of a previous user', () => {
+      const collaborative$ = new Subject<CalendarCollaborativeSource[]>()
+      api.getCollaborativeSources.mockReturnValueOnce(of([TEAM])).mockReturnValueOnce(collaborative$)
+      setup()
+      refuse(0, 403)
+
+      user.set(makeUser({ id: 2 }))
+      TestBed.tick()
+
+      expect(api.getEvents).toHaveBeenCalledTimes(2)
+      api.respond(1, [])
     })
   })
 
@@ -835,6 +913,22 @@ describe('CalendarStateService', () => {
       expect(state.selectedSourceKeys()).toEqual(['personal', 'cal:5'])
       // back to the previous selection, still cached
       expect(api.getEvents).toHaveBeenCalledTimes(2)
+      consoleError.mockRestore()
+    })
+
+    it.each([
+      ['notifyOnEvents', true],
+      ['includeInConflictCheck', false]
+    ] as const)('should apply %s at once and roll it back when refused', (field, value) => {
+      const consoleError = vi.spyOn(console, 'error').mockImplementation(() => undefined)
+      const state = setup()
+      const before = state.calendars()[1].preferences[field]
+
+      state.setPreference('cal:5', { [field]: value })
+      expect(state.calendars()[1].preferences[field]).toBe(value)
+
+      api.updates[0].response$.error({ status: 500 })
+      expect(state.calendars()[1].preferences[field]).toBe(before)
       consoleError.mockRestore()
     })
 

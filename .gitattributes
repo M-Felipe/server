@@ -1,0 +1,15 @@
+# Line endings are normalized so Windows checkouts do not break Linux tooling.
+# Only text formats are listed; binaries (images, archives, fonts) stay untouched.
+
+# Shell scripts must stay LF: they run inside Linux containers, where a CRLF
+# shebang fails with "bad interpreter: /bin/sh^M".
+*.sh text eol=lf
+
+# Workflow and configuration manifests: LF keeps diffs stable across platforms
+# and avoids parsers that choke on CRLF in YAML (e.g. docker/compose and Actions).
+*.yml text eol=lf
+*.yaml text eol=lf
+
+# Dockerfiles are consumed by a Linux builder.
+Dockerfile text eol=lf
+*.dockerfile text eol=lf

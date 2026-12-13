@@ -18,7 +18,7 @@ every authenticated user type. The numeric order is therefore security-sensitive
 |-----------------------|------------------|-----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
 | `ADMINISTRATOR` (`0`) | Administrator    | A regular account with complete access. Both `isAdmin` and `isUser` are `true`; application permission checks always succeed, and the account has a complete regular-user home.                                                                                                                                 |
 | `USER` (`1`)          | Regular user     | A standard managed account. Available applications come from its assigned `permissions`; the account has personal files, trash, temporary files, and optional avatar files.                                                                                                                                     |
-| `GUEST` (`2`)         | Guest            | A managed external account associated with one or more managers. Its applications are fixed to spaces, shares, and WebDAV, but it never has a personal space. It has temporary and optional avatar files, but no personal files or trash.                                                                       |
+| `GUEST` (`2`)         | Guest            | A managed external account associated with one or more managers. Its applications are fixed to spaces, shares, WebDAV, and calendar, but it never has a personal space or calendar. It has temporary and optional avatar files, but no personal files or trash.                                                                       |
 | `LINK` (`3`)          | Link pseudo-user | An internal account created for a space or share access link. It cannot use the normal login flow and authenticates through the link UUID and optional password. It is restricted to the linked space or share, is excluded from user searches, and has only an identifier-based temporary home created lazily. |
 
 `UserModel.isUser` includes both `ADMINISTRATOR` and `USER`. `isGuest` and
@@ -105,7 +105,7 @@ effective list, with the following role-specific behavior:
 
 - administrators satisfy every application permission;
 - regular users receive their direct and inherited permissions;
-- guests always receive `SPACES`, `SHARES`, and `WEBDAV`, but never `PERSONAL_SPACE` or any calendar permission;
+- guests always receive `SPACES`, `SHARES`, `WEBDAV`, and `CALENDAR`, but never `PERSONAL_SPACE`, `CALENDAR_ADMIN`, or `CALENDAR_EDIT_ALL`;
 - link pseudo-users do not use normal application permissions and are restricted to their linked context.
 
 The available `USER_PERMISSION` values are:
@@ -123,8 +123,8 @@ The available `USER_PERMISSION` values are:
 | `DESKTOP_APP_SYNC`      | `desktop_app_sync`      | Configure and execute synchronization paths and operations. |
 | `WEBDAV`                | `webdav_access`         | Access files through WebDAV.                                |
 | `CALENDAR`              | `calendar_access`       | Use the calendar.                                           |
-| `CALENDAR_ADMIN`        | `calendar_admin`        | Reserved for calendar administration (not enforced yet).    |
-| `CALENDAR_EDIT_ALL`     | `calendar_edit_all`     | Reserved for editing others' events (not enforced yet).     |
+| `CALENDAR_ADMIN`        | `calendar_admin`        | Create collaborative calendars.                             |
+| `CALENDAR_EDIT_ALL`     | `calendar_edit_all`     | Edit and delete others' events in writable calendars.       |
 
 Permissions do not imply one another. When `@UserHavePermission()` receives an array, the guard accepts any listed permission; it does not require all
 of them. Endpoint guards and storage-context checks can also impose a role, membership, or repository permission in addition to the application
@@ -136,6 +136,24 @@ roots, or originating shares still requires the user to be one of that space's m
 `SHARES_ADMIN` allows a regular user to create and administer outgoing shares and share links. When the source belongs to a collaborative space, the
 effective space or anchored-root permissions must also include `SHARE_OUTSIDE`. Conversely, a space manager's oversight of existing shares originating
 from that space does not depend on `SHARES_ADMIN`.
+
+### Calendar permissions
+
+`CALENDAR` gives access to the calendar application: the personal calendar of an administrator or regular user, and the collaborative calendars the
+account is a member of. The rights on a collaborative calendar come from the member role (free/busy, viewer, editor, or manager). Only members who
+still have this permission are notified of what happens in a calendar.
+
+`CALENDAR_ADMIN` allows a regular user who also has `CALENDAR` to create collaborative calendars. It gives no right on existing calendars: managing
+one requires its manager role. Administrators can manage every calendar, but only read the events of those they are members of.
+
+`CALENDAR_EDIT_ALL` extends the editor role: the user can also edit and delete the events created by someone else. It gives nothing on a calendar in
+which the user cannot write. Managers can always do it.
+
+Guests can be members of a collaborative calendar, as free/busy, viewer, or editor but never manager. They have no personal calendar and cannot
+create calendars. Link pseudo-users have no calendar access.
+
+An all-day event is created as `free` unless asked otherwise. It is therefore not checked for conflicts, even in a calendar with the `block` policy,
+and it does not block other events.
 
 ## Guest and link capabilities in collaborative spaces
 

@@ -16,7 +16,7 @@ import {
 
 /*
   Collaborative calendars. Personal calendars are implicit and are not stored here.
-  spaceId: optional 1:1 link to a space (the unique index allows any number of NULL values)
+  spaceId: optional 1:1 link to a space (the unique index allows any number of NULL values), cleared if the space is deleted
   disabledAt: set when the calendar is disabled, before its permanent deletion
 */
 
@@ -28,7 +28,8 @@ export const calendars = mysqlTable(
     description: collatedVarchar('description', { length: CALENDAR_DESCRIPTION_MAX_LENGTH, collation: DB_TEXT_COLLATION }),
     color: varchar('color', { length: 7 }).notNull().default(CALENDAR_COLOR_DEFAULT),
     timezone: varchar('timezone', { length: CALENDAR_TIMEZONE_MAX_LENGTH }).notNull().default(CALENDAR_TIMEZONE_DEFAULT),
-    spaceId: bigint('spaceId', { mode: 'number', unsigned: true }).references(() => spaces.id, { onDelete: 'cascade' }),
+    // `set null`: deleting a space only removes the link, never the calendar and its events.
+    spaceId: bigint('spaceId', { mode: 'number', unsigned: true }).references(() => spaces.id, { onDelete: 'set null' }),
     // Plain varchar (not a DB ENUM): the accepted values are enforced by the application.
     conflictPolicy: varchar('conflictPolicy', { length: 16 }).$type<CalendarConflictPolicy>().notNull().default(CALENDAR_CONFLICT_POLICY.WARN),
     enabled: boolean('enabled').default(true).notNull(),

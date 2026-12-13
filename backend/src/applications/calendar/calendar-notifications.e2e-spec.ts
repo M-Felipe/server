@@ -5,7 +5,7 @@ import { AuthManager } from '../../authentication/auth.service.js'
 import { NOTIFICATION_APP, NOTIFICATION_APP_EVENT } from '../notifications/constants/notifications.js'
 import { NotificationsManager } from '../notifications/services/notifications-manager.service.js'
 import { GROUP_VISIBILITY } from '../users/constants/group.js'
-import { USER_PERMISSION, USER_PERMS_SEP } from '../users/constants/user.js'
+import { USER_PERMISSION, USER_PERMS_SEP, USER_ROLE } from '../users/constants/user.js'
 import type { CreateOrUpdateGroupDto } from '../users/dto/create-or-update-group.dto.js'
 import type { CreateUserDto } from '../users/dto/create-or-update-user.dto.js'
 import type { DeleteUserDto } from '../users/dto/delete-user.dto.js'
@@ -40,6 +40,12 @@ describe('Calendar notifications (e2e)', () => {
   let groupUser: TestUser
   let subGroupUser: TestUser
   let newcomer: TestUser
+  let noPermission: TestUser
+  let permittedByGroup: TestUser
+  let guest: TestUser
+  let admin: TestUser
+  let permissionGroupId: number
+  let restrictedCalendarId: number
   let groupId: number
   let subGroupId: number
   let calendarId: number
@@ -70,13 +76,21 @@ describe('Calendar notifications (e2e)', () => {
     subGroupId = await createGroup('sub-group', groupId)
     await adminUsersManager.addUsersToGroup(groupId, [groupUser.user.id])
     await adminUsersManager.addUsersToGroup(subGroupId, [subGroupUser.user.id])
+    // Without any permission of their own: what they receive depends on their groups and role only.
+    noPermission = await createTestUser('')
+    permittedByGroup = await createTestUser('')
+    // a guest can only be added by their managers
+    guest = await createTestUser('', USER_ROLE.GUEST, [manager.user.id])
+    admin = await createTestUser('', USER_ROLE.ADMINISTRATOR)
+    permissionGroupId = await createGroup('permission-group', undefined, USER_PERMISSION.CALENDAR)
+    await adminUsersManager.addUsersToGroup(permissionGroupId, [permittedByGroup.user.id])
   })
 
   afterAll(async () => {
-    if (calendarId) {
-      await membersQueries.deleteNow(calendarId)
+    for (const id of [calendarId, restrictedCalendarId]) {
+      if (id) await membersQueries.deleteNow(id)
     }
-    for (const id of [subGroupId, groupId]) {
+    for (const id of [permissionGroupId, subGroupId, groupId]) {
       if (id) await adminUsersManager.deleteGroup(id)
     }
     // The notifications are removed by cascade with their recipients.
@@ -197,6 +211,32 @@ describe('Calendar notifications (e2e)', () => {
     await expectNotified({})
   })
 
+  it('should only notify the members who have the calendar permission', async () => {
+    // one more member through the group of the calendar, without the permission
+    await adminUsersManager.addUsersToGroup(groupId, [noPermission.user.id])
+    const res = await inject(manager, 'POST', CALENDARS_URL, {
+      name: `${namePrefix}-restricted`,
+      members: [
+        { userId: manager.user.id, role: CALENDAR_ROLE.MANAGER },
+        { userId: permittedByGroup.user.id, role: CALENDAR_ROLE.VIEWER },
+        { userId: guest.user.id, role: CALENDAR_ROLE.VIEWER },
+        { userId: admin.user.id, role: CALENDAR_ROLE.VIEWER },
+        { groupId, role: CALENDAR_ROLE.VIEWER }
+      ]
+    })
+    expect(res.statusCode).toEqual(201)
+    restrictedCalendarId = res.json().id
+    const permitted = [permittedByGroup, guest, admin, groupUser]
+    await expectNotified({ [events.calendar_member_added]: permitted })
+
+    const body = { calendarId: restrictedCalendarId, title: namePrefix, ...slot('2027-05-20'), notifyMembers: true }
+    expect((await inject(manager, 'POST', EVENTS_URL, body)).statusCode).toEqual(201)
+    await expectNotified({ [events.calendar_event_created]: permitted })
+
+    expect((await inject(manager, 'DELETE', `${CALENDARS_URL}/${restrictedCalendarId}`)).statusCode).toEqual(204)
+    await expectNotified({ [events.calendar_deleted]: permitted })
+  })
+
   /* Helpers */
 
   /*
@@ -227,16 +267,20 @@ describe('Calendar notifications (e2e)', () => {
     return received
   }
 
-  async function createTestUser(permissions: string = USER_PERMISSION.CALENDAR): Promise<TestUser> {
+  async function createTestUser(
+    permissions: string = USER_PERMISSION.CALENDAR,
+    role: USER_ROLE = USER_ROLE.USER,
+    managers?: number[]
+  ): Promise<TestUser> {
     const { applications: _applications, ...base } = generateUserTest(false)
-    const user = await adminUsersManager.createUserOrGuest({ ...base, permissions } as CreateUserDto)
+    const user = await adminUsersManager.createUserOrGuest({ ...base, permissions, managers } as CreateUserDto, role)
     const testUser = { user, token: (await authManager.getTokens(user)).access }
     createdUsers.push(testUser)
     return testUser
   }
 
-  async function createGroup(suffix: string, parentId?: number): Promise<number> {
-    const dto = { name: `${namePrefix}-${suffix}`, visibility: GROUP_VISIBILITY.VISIBLE, parentId }
+  async function createGroup(suffix: string, parentId?: number, permissions?: string): Promise<number> {
+    const dto = { name: `${namePrefix}-${suffix}`, visibility: GROUP_VISIBILITY.VISIBLE, parentId, permissions }
     return (await adminUsersManager.createGroup(dto as CreateOrUpdateGroupDto)).id
   }
 

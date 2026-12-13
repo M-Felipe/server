@@ -324,6 +324,30 @@ describe('CalendarManageDialogComponent', () => {
       expect(layout.closeDialog).toHaveBeenCalled()
     })
 
+    it('should explain a refused creation and stay open', () => {
+      state.createCalendar.mockReturnValue(apiError(403, { code: 'forbidden' }))
+      open()
+      fill('#calendar-manage-name', 'Roadmap')
+      submit()
+      expect(alerts()).toContain('calendar_error_forbidden')
+      expect(layout.closeDialog).not.toHaveBeenCalled()
+      expect(layout.sendNotification).not.toHaveBeenCalled()
+      expect(save().disabled).toBe(false)
+    })
+
+    it('should let a manager enable a disabled calendar again', () => {
+      state.getCalendar.mockReturnValue(of(makeDetails({ enabled: false })))
+      open(makeCollaborativeSource(3, { name: 'Team', role: 3, isManager: true, enabled: false }))
+      expect(q<HTMLInputElement>('#calendar-manage-enabled').checked).toBe(false)
+      expect(save().disabled).toBe(true)
+
+      click('#calendar-manage-enabled')
+      submit()
+
+      expect(state.updateCalendar).toHaveBeenCalledWith(3, { enabled: true })
+      expect(layout.closeDialog).toHaveBeenCalled()
+    })
+
     it('should report a loading failure with a retry', () => {
       state.getCalendar.mockReturnValueOnce(apiError(500, {}))
       openEdit()

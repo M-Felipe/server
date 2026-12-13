@@ -12,7 +12,18 @@ import { WebDAVModule } from './webdav/webdav.module.js'
 
 @Global()
 @Module({
-  imports: [UsersModule, SpacesModule, SharesModule, FilesModule, WebDAVModule, AdminModule, CommentsModule, NotificationsModule, SyncModule, CalendarModule],
+  imports: [
+    UsersModule,
+    SpacesModule,
+    SharesModule,
+    FilesModule,
+    WebDAVModule,
+    AdminModule,
+    CommentsModule,
+    NotificationsModule,
+    SyncModule,
+    CalendarModule
+  ],
   exports: [UsersModule, SpacesModule, SharesModule, FilesModule, WebDAVModule, CommentsModule, NotificationsModule]
 })
 export class ApplicationsModule {}

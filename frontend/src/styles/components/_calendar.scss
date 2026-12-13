@@ -342,7 +342,7 @@ app-calendar {
       color: var(--cal-text);
       font-weight: 600;
 
-      &:hover:not(.calendar-chip--readonly),
+      &:hover:not(.calendar-chip--masked),
       &:focus-visible {
         background: color-mix(in srgb, var(--cal-accent) 28%, transparent);
       }
@@ -352,7 +352,7 @@ app-calendar {
       background: color-mix(in srgb, var(--cal-accent) 7%, transparent);
       color: var(--cal-text);
 
-      &:hover:not(.calendar-chip--readonly),
+      &:hover:not(.calendar-chip--masked),
       &:focus-visible {
         background: color-mix(in srgb, var(--cal-accent) 16%, transparent);
       }
@@ -368,10 +368,6 @@ app-calendar {
       border-top-right-radius: 2px;
       border-bottom-right-radius: 2px;
       border-right: 2px solid var(--cal-accent);
-    }
-
-    &--readonly {
-      cursor: default;
     }
 
     &:focus-visible {
@@ -735,7 +731,7 @@ app-calendar {
       background 0.14s ease,
       box-shadow 0.14s ease;
 
-    &:hover:not(.calendar-week-event--readonly),
+    &:hover:not(.calendar-week-event--masked),
     &:focus-visible {
       z-index: 4;
       background: color-mix(in srgb, var(--cal-accent) 28%, var(--cal-surface));
@@ -745,10 +741,6 @@ app-calendar {
     &:focus-visible {
       outline: 2px solid rgba($primary, 0.55);
       outline-offset: 1px;
-    }
-
-    &--readonly {
-      cursor: default;
     }
 
     &--continues-before {
@@ -1327,6 +1319,16 @@ app-calendar-day-events-dialog {
     overflow-wrap: anywhere;
   }
 
+  .calendar-day-dialog__description {
+    max-height: 12rem;
+    margin: 0;
+    overflow-y: auto;
+    font-size: $font-size-xs;
+    color: var(--cal-muted);
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+  }
+
   .calendar-day-dialog__meta {
     display: flex;
     align-items: center;
@@ -1474,6 +1476,7 @@ app-calendar-sources-dialog {
   }
 
   .calendar-source__color,
+  .calendar-source__options,
   .calendar-source__manage {
     width: 1.6rem;
     height: 1.6rem;
@@ -1512,6 +1515,9 @@ app-calendar-sources-dialog {
     display: flex;
     align-items: center;
     gap: 0.35rem;
+    /* a long name takes the whole line, its role goes below */
+    flex-wrap: wrap;
+    row-gap: 0.15rem;
     margin: 0;
     padding: 0.3rem 0;
     font-size: $font-size-sm;
@@ -1553,8 +1559,30 @@ app-calendar-sources-dialog {
     background: var(--cal-surface);
   }
 
+  .calendar-options {
+    display: flex;
+    flex-direction: column;
+    gap: 0.4rem;
+    margin: 0.15rem 0 0.35rem;
+    padding: 0.5rem;
+    border: 1px solid var(--cal-border);
+    border-radius: $border-radius-base;
+    background: var(--cal-surface);
+  }
+
+  .calendar-options__item {
+    display: flex;
+    align-items: center;
+    gap: 0.45rem;
+    min-height: 1.5rem;
+    margin: 0;
+    font-size: $font-size-xs;
+    cursor: pointer;
+  }
+
   .calendar-source__check,
   .calendar-source__color,
+  .calendar-source__options,
   .calendar-source__manage {
     &:focus-visible {
       outline: 2px solid rgba($primary, 0.55);
@@ -1642,6 +1670,7 @@ app-calendar-sources-dialog {
   }
 
   .calendar-source__color,
+  .calendar-source__options,
   .calendar-source__manage {
     width: 2.25rem;
     height: 2.25rem;

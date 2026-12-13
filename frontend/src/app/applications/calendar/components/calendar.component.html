@@ -154,7 +154,7 @@
         [canCreate]="canCreate()"
         [sources]="state.calendars()"
         (dayClick)="openCreateDialog($event)"
-        (eventClick)="openEditDialog($event)"
+        (eventClick)="openEvent($event)"
         (moreClick)="openDayEventsDialog($event)"
       />
     } @else if (state.viewMode() === viewModes.WEEK) {
@@ -164,7 +164,7 @@
         [canCreate]="canCreate()"
         [sources]="state.calendars()"
         (slotClick)="openSlotCreateDialog($event)"
-        (eventClick)="openEditDialog($event)"
+        (eventClick)="openEvent($event)"
         (moreClick)="openDayEventsDialog($event)"
       />
     } @else {
@@ -176,7 +176,7 @@
         [hasActiveFilter]="hasActiveFilter()"
         [loading]="state.loading()"
         (createClick)="openCreateDialog()"
-        (editClick)="openEditDialog($event)"
+        (editClick)="openEvent($event)"
         (deleteClick)="openDeleteDialog($event)"
       />
     }

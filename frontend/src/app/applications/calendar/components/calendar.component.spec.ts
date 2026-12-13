@@ -150,6 +150,14 @@ describe('CalendarComponent & views', () => {
       expect(state.toggleSource).not.toHaveBeenCalled()
     })
 
+    it('should not try to show a disabled calendar', () => {
+      state.calendars.set([makeCollaborativeSource(3, { enabled: false, preferences: makePreferences({ visibleInOverlay: false }) })])
+      follow({ calendarId: '3' })
+      setupCalendar()
+      expect(state.toggleSource).not.toHaveBeenCalled()
+      expect(router.navigate).toHaveBeenCalledWith(...CLEARED)
+    })
+
     it('should open the linked event in edition on its own day', () => {
       state.calendars.set([makePersonalSource(), hiddenTeam()])
       const event = teamEvent()
@@ -173,11 +181,15 @@ describe('CalendarComponent & views', () => {
       })
     })
 
-    it('should only show an event the user cannot edit', () => {
-      api.getEvent.mockReturnValue(of(teamEvent({ canEdit: false })))
+    it('should show an event the user cannot edit in the read only day dialog', () => {
+      const event = teamEvent({ canEdit: false, canDelete: false })
+      api.getEvent.mockReturnValue(of(event))
       follow({ eventId: '12' })
       setupCalendar()
-      expect(layout.openDialog).not.toHaveBeenCalled()
+      expect(layout.openDialog).toHaveBeenCalledTimes(1)
+      expect(layout.openDialog).toHaveBeenCalledWith(CalendarDayEventsDialogComponent, 'md', {
+        initialState: { day: '2026-05-20', events: [event] }
+      })
       expect(state.setAnchor).toHaveBeenCalled()
     })
 
@@ -479,11 +491,15 @@ describe('CalendarComponent & views', () => {
       // Covered days in March: 2026-03-01, 2026-03-02 (from Summit) and 2026-03-10 (Design Review)
       expect(daySections.length).toBe(3)
 
-      // Read-only card hides edit/delete actions and does not open edit on click
+      // Read-only card hides edit/delete actions and only shows the event on click
       const readOnlyCard = daySections[0].querySelector<HTMLElement>('.calendar-event-card')!
       expect(readOnlyCard.querySelectorAll('.calendar-event-card__actions button').length).toBe(0)
       readOnlyCard.click()
-      expect(layout.openDialog).not.toHaveBeenCalled()
+      expect(layout.openDialog).toHaveBeenCalledTimes(1)
+      expect(layout.openDialog).toHaveBeenCalledWith(CalendarDayEventsDialogComponent, 'md', {
+        initialState: { day: '2026-02-28', events: [readOnlyMultiDay] }
+      })
+      layout.openDialog.mockClear()
 
       // Meeting link calls openUrl and stops propagation so edit dialog is not opened
       const editableCard = daySections[2].querySelector<HTMLElement>('.calendar-event-card')!
@@ -693,7 +709,48 @@ describe('CalendarComponent & views', () => {
     })
   })
 
+  describe('read only event in the views', () => {
+    it.each([
+      [CALENDAR_VIEW_MODE.MONTH, '.calendar-chip'],
+      [CALENDAR_VIEW_MODE.WEEK, '.calendar-week-event'],
+      [CALENDAR_VIEW_MODE.LIST, '.calendar-event-card']
+    ])('should open the read only dialog from the %s view', (mode, selector) => {
+      const event = makeEvent({ id: 7, canEdit: false, canDelete: false })
+      state.viewMode.set(mode)
+      state.anchorDate.set(new Date(2026, 2, 10))
+      state.events.set([event])
+      const host = setupCalendar().nativeElement as HTMLElement
+
+      host.querySelector<HTMLElement>(selector)!.click()
+
+      expect(layout.openDialog).toHaveBeenCalledTimes(1)
+      expect(layout.openDialog).toHaveBeenCalledWith(CalendarDayEventsDialogComponent, 'md', {
+        initialState: { day: '2026-03-10', events: [event] }
+      })
+    })
+  })
+
   describe('CalendarDayEventsDialogComponent', () => {
+    it.each([
+      [false, 'Bring the report'],
+      [true, undefined]
+    ])('should show the description of an event which cannot be edited only (canEdit: %s)', (canEdit, expected) => {
+      TestBed.configureTestingModule({
+        providers: [
+          l10nProviders(),
+          { provide: CalendarStateService, useValue: state },
+          { provide: LayoutService, useValue: layout },
+          { provide: NavbarSearchService, useValue: { viewFilter } }
+        ]
+      })
+      const fixture = TestBed.createComponent(CalendarDayEventsDialogComponent)
+      fixture.componentInstance.day = '2026-03-10'
+      fixture.componentInstance.events = [makeEvent({ description: 'Bring the report', canEdit })]
+      fixture.detectChanges()
+      const description = (fixture.nativeElement as HTMLElement).querySelector('.calendar-day-dialog__description')
+      expect(description?.textContent?.trim()).toBe(expected)
+    })
+
     function setupDayDialog(): ComponentFixture<CalendarDayEventsDialogComponent> {
       TestBed.configureTestingModule({
         providers: [

@@ -1,7 +1,7 @@
 import { NestFastifyApplication } from '@nestjs/platform-fastify'
 import { randomUUID } from 'node:crypto'
 import { appBootstrap } from '../../app.bootstrap.js'
-import { USER_ROLE } from '../users/constants/user.js'
+import { USER_PERMISSION, USER_ROLE } from '../users/constants/user.js'
 import { MEMBER_TYPE } from '../users/constants/member.js'
 import type { CreateOrUpdateGroupDto } from '../users/dto/create-or-update-group.dto.js'
 import type { CreateUserDto } from '../users/dto/create-or-update-user.dto.js'
@@ -172,8 +172,36 @@ describe('Calendar members queries (e2e)', () => {
     calendarId = 0
   })
 
-  async function createTestUser(role: USER_ROLE): Promise<UserModel> {
+  it('only gives as recipients the members who have the calendar permission', async () => {
+    const extra = [
+      // other calendar permissions do not give the access
+      await createTestUser(USER_ROLE.USER, `${USER_PERMISSION.CALENDAR_ADMIN},${USER_PERMISSION.CALENDAR_EDIT_ALL}`),
+      await createTestUser(USER_ROLE.USER, `${USER_PERMISSION.SPACES},${USER_PERMISSION.CALENDAR}`),
+      await createTestUser(USER_ROLE.ADMINISTRATOR),
+      await createTestUser(USER_ROLE.LINK, USER_PERMISSION.CALENDAR)
+    ]
+    const [otherPermissions, permitted, admin, link] = extra
+    try {
+      const result = await queries.createCalendar({ name: namePrefix, createdByUserId: permitted.id }, [
+        { userId: permitted.id, role: CALENDAR_ROLE.MANAGER },
+        { userId: otherPermissions.id, role: CALENDAR_ROLE.EDITOR },
+        { userId: admin.id, role: CALENDAR_ROLE.VIEWER },
+        { userId: guest.id, role: CALENDAR_ROLE.FREE_BUSY },
+        { userId: link.id, role: CALENDAR_ROLE.VIEWER },
+        { groupId, role: CALENDAR_ROLE.VIEWER }
+      ])
+      calendarId = (result as { id: number }).id
+      const recipients = await queries.findRecipients(calendarId)
+      expect(recipients.map((r) => r.userId).sort((a, b) => a - b)).toEqual([permitted.id, admin.id, guest.id].sort((a, b) => a - b))
+    } finally {
+      for (const user of extra) {
+        await adminUsersManager.deleteUserOrGuest(user.id, user.login, { deleteSpace: true } satisfies DeleteUserDto)
+      }
+    }
+  })
+
+  async function createTestUser(role: USER_ROLE, permissions = ''): Promise<UserModel> {
     const { applications: _applications, ...base } = generateUserTest(false)
-    return adminUsersManager.createUserOrGuest({ ...base, permissions: '' } as CreateUserDto, role)
+    return adminUsersManager.createUserOrGuest({ ...base, permissions } as CreateUserDto, role)
   }
 })

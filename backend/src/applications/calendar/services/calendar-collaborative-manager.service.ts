@@ -1,6 +1,6 @@
 import { HttpException, HttpStatus, Injectable, Logger } from '@nestjs/common'
 import { SpacesQueries } from '../../spaces/services/spaces-queries.service.js'
-import { USER_ROLE } from '../../users/constants/user.js'
+import { USER_PERMISSION, USER_ROLE } from '../../users/constants/user.js'
 import type { UserModel } from '../../users/models/user.model.js'
 import { UsersQueries } from '../../users/services/users-queries.service.js'
 import {
@@ -39,18 +39,21 @@ export class CalendarCollaborativeManager {
     private readonly notifications: CalendarNotifications
   ) {}
 
+  /* A disabled calendar is only listed to those who can enable it again. */
   async listCollaborative(user: UserModel): Promise<CalendarSourceProps[]> {
     const [sources, preferences] = await Promise.all([
-      this.membersQueries.findCollaborativeSourcesForUser(user.id, user.isAdmin),
+      this.membersQueries.findCollaborativeSourcesForUser(user.id, true),
       this.membersQueries.findPreferences(user.id)
     ])
-    return sources.map((source) => this.toSource(user, source, preferences))
+    return sources
+      .filter((source) => source.enabled || user.isAdmin || source.role === CALENDAR_ROLE.MANAGER)
+      .map((source) => this.toSource(user, source, preferences))
   }
 
   async get(user: UserModel, id: number): Promise<CalendarDetails> {
     const { calendar, role } = await this.findCalendar(user, id)
     if (!user.isAdmin) {
-      if (!calendar.enabled) {
+      if (!calendar.enabled && role !== CALENDAR_ROLE.MANAGER) {
         this.fail(CALENDAR_ERROR.NOT_FOUND, HttpStatus.NOT_FOUND, 'Calendar not found')
       }
       // The free/busy role only gives the metadata listed with the sources.
@@ -61,8 +64,12 @@ export class CalendarCollaborativeManager {
     return this.toDetails(user, calendar, role)
   }
 
-  /* The CALENDAR_ADMIN permission and the user role are checked by the controller. */
+  /* The CALENDAR_ADMIN permission and the user role are checked by the controller, whose method permission replaces
+     the class one: the CALENDAR permission, without which the creator could not use the calendar, is checked here. */
   async create(user: UserModel, dto: CreateCalendarDto): Promise<CalendarDetails> {
+    if (!user.havePermission(USER_PERMISSION.CALENDAR)) {
+      this.fail(CALENDAR_ERROR.FORBIDDEN, HttpStatus.FORBIDDEN, 'You are not allowed to do this action')
+    }
     await this.assertAllowedMembers(user, dto.members, this.managerIds(dto.members))
     if (dto.spaceId !== undefined) {
       await this.assertLinkableSpace(user, dto.spaceId)

@@ -146,7 +146,8 @@ describe('Calendar conflicts, preferences and guests (e2e)', () => {
     expect((await putPreference(member, { sourceKey: 'personal' })).statusCode).toEqual(400)
     expect((await putPreference(member, { sourceKey: 'personal', colorOverride: 'red' })).statusCode).toEqual(400)
     expect((await putPreference(member, { sourceKey: 'cal:2147483647', visibleInOverlay: false })).statusCode).toEqual(404)
-    expect((await putPreference(freeBusy, { sourceKey: `cal:${warnId}`, visibleInOverlay: false })).statusCode).toEqual(403)
+    // not a member of this calendar
+    expect((await putPreference(freeBusy, { sourceKey: `cal:${warnId}`, visibleInOverlay: false })).statusCode).toEqual(404)
   })
 
   it('should leave an excluded calendar out of the check, unless it is the destination', async () => {

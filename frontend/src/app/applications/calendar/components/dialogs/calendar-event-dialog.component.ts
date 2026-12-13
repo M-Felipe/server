@@ -170,8 +170,6 @@ export class CalendarEventDialogComponent implements OnInit {
       this.updateHasChanges()
       this.dropOutdatedConflicts()
     })
-    this.form.controls.calendarId.valueChanges.pipe(takeUntilDestroyed(this.destroyRef)).subscribe((id) => this.syncNotifyMembers(id))
-    this.syncNotifyMembers(this.initial.calendarId)
     this.updateHasChanges()
   }
 
@@ -302,16 +300,10 @@ export class CalendarEventDialogComponent implements OnInit {
     })
   }
 
-  private syncNotifyMembers(calendarId: number | null) {
-    // The choice of the user follows them from a calendar to another
-    if (this.notifyMembers.dirty) return
-    const source = this.state.calendars().find((s) => s.calendarId === calendarId)
-    this.notifyMembers.setValue(calendarId !== null && !!source?.preferences.notifyOnEvents)
-  }
-
   /*
     A checked box notifies every member, as it says. Left out, the server notifies the members who asked for it:
     `false` would silence them, so it is only sent when the user unchecked the box.
+    The box starts unchecked: the `notifyOnEvents` preference is about what the user receives.
   */
   private withNotifyMembers<T extends UpdateCalendarEventPayload>(payload: T): T {
     const { value, dirty } = this.notifyMembers

@@ -153,7 +153,7 @@ describe('CalendarWeekViewComponent', () => {
       })
     })
 
-    it('should open an editable event only, without also creating one', () => {
+    it('should open an event, read only or not, without also creating one', () => {
       const editable = makeEvent({ id: 1, startAt: localIso(9, 9), endAt: localIso(9, 10) })
       const readOnly = makeEvent({ id: 2, startAt: localIso(9, 13), endAt: localIso(9, 14), canEdit: false })
       setup([editable, readOnly])
@@ -161,7 +161,7 @@ describe('CalendarWeekViewComponent', () => {
       query('[data-event-id="1"]').click()
       query('[data-event-id="2"]').click()
 
-      expect(eventClicks).toEqual([editable])
+      expect(eventClicks).toEqual([editable, readOnly])
       expect(slotClicks).toEqual([])
     })
   })

@@ -962,40 +962,35 @@ describe('notify members', () => {
     expect(created()).not.toHaveProperty('notifyMembers')
   })
 
-  it('should follow the preference of the chosen calendar until the user decides', () => {
-    state.calendars.set([makePersonalSource(), team(true), makeCollaborativeSource(6)])
+  it('should keep the choice of the user from a calendar to another', () => {
+    state.calendars.set([makePersonalSource(), team(true), makeCollaborativeSource(6, { preferences: makePreferences({ notifyOnEvents: true }) })])
     const fixture = create()
     choose(fixture, 1)
-    expect(checkbox(fixture).checked).toBe(true)
-    choose(fixture, 2)
     expect(checkbox(fixture).checked).toBe(false)
     toggle(fixture)
-    choose(fixture, 1)
     choose(fixture, 2)
     expect(checkbox(fixture).checked).toBe(true)
   })
 
-  it('should leave the members who asked for it notified when an unchecked box is not touched', () => {
+  it.each([false, true])('should start unchecked and send nothing for a new event (preference %s)', (preference) => {
+    state.calendars.set([team(preference)])
     const fixture = create()
     expect(checkbox(fixture).checked).toBe(false)
     submit(fixture)
     expect(created()).not.toHaveProperty('notifyMembers')
   })
 
-  it.each([
-    [false, true],
-    [true, true]
-  ])('should notify every member of a new event when the box is checked (preference %s)', (preference, expected) => {
+  it.each([false, true])('should notify every member of a new event when the box is checked (preference %s)', (preference) => {
     state.calendars.set([team(preference)])
     const fixture = create()
-    if (!preference) toggle(fixture)
+    toggle(fixture)
     submit(fixture)
-    expect(created()['notifyMembers']).toBe(expected)
+    expect(created()['notifyMembers']).toBe(true)
   })
 
-  it('should notify nobody when the user unchecks the box of a new event', () => {
-    state.calendars.set([team(true)])
+  it('should notify nobody when the user checks the box of a new event and unchecks it again', () => {
     const fixture = create()
+    toggle(fixture)
     toggle(fixture)
     submit(fixture)
     expect(created()['notifyMembers']).toBe(false)
@@ -1011,7 +1006,8 @@ describe('notify members', () => {
     expect(created()).toMatchObject({ notifyMembers: true, ignoreConflicts: true })
   })
 
-  it('should leave the members who asked for it notified when the box of an update stays unchecked', () => {
+  it.each([false, true])('should start unchecked and send nothing with an update (preference %s)', (preference) => {
+    state.calendars.set([team(preference)])
     const fixture = edit()
     expect(checkbox(fixture).checked).toBe(false)
     type(fixture, '#calendar-event-title', 'Retro')
@@ -1019,25 +1015,12 @@ describe('notify members', () => {
     expect(updated()).not.toHaveProperty('notifyMembers')
   })
 
-  it('should notify every member of an update when the box is checked by preference', () => {
-    state.calendars.set([team(true)])
-    const fixture = edit()
-    expect(checkbox(fixture).checked).toBe(true)
-    type(fixture, '#calendar-event-title', 'Retro')
-    submit(fixture)
-    expect(updated()['notifyMembers']).toBe(true)
-  })
-
-  it.each([
-    [false, true],
-    [true, false]
-  ])('should send the box the user changed with an update (preference %s)', (preference, expected) => {
-    state.calendars.set([team(preference)])
+  it('should notify every member of an update when the box is checked', () => {
     const fixture = edit()
     toggle(fixture)
     type(fixture, '#calendar-event-title', 'Retro')
     submit(fixture)
-    expect(updated()['notifyMembers']).toBe(expected)
+    expect(updated()['notifyMembers']).toBe(true)
   })
 
   it('should notify nobody when the user checks the box and unchecks it again', () => {
@@ -1055,15 +1038,24 @@ describe('notify members', () => {
     expect(submitButton(fixture).disabled).toBe(true)
   })
 
-  it('should delete a collaborative event notifying the members by default', () => {
+  it.each([false, true])('should not notify every member of a deletion by default (preference %s)', (preference) => {
+    state.calendars.set([team(preference)])
     const fixture = setup(CalendarEventDeleteDialogComponent, { event: teamEvent() })
-    expect(query<HTMLInputElement>(fixture, DELETE_CHECKBOX).checked).toBe(true)
+    expect(query<HTMLInputElement>(fixture, DELETE_CHECKBOX).checked).toBe(false)
+    query<HTMLButtonElement>(fixture, 'button.btn-danger').click()
+    expect(state.deleteEvent).toHaveBeenCalledWith(7, undefined)
+  })
+
+  it('should notify every member of a deletion when the box is checked', () => {
+    const fixture = setup(CalendarEventDeleteDialogComponent, { event: teamEvent() })
+    toggle(fixture, DELETE_CHECKBOX)
     query<HTMLButtonElement>(fixture, 'button.btn-danger').click()
     expect(state.deleteEvent).toHaveBeenCalledWith(7, true)
   })
 
-  it('should delete without notifying once the box is unchecked', () => {
+  it('should delete without notifying when the user checks the box and unchecks it again', () => {
     const fixture = setup(CalendarEventDeleteDialogComponent, { event: teamEvent() })
+    toggle(fixture, DELETE_CHECKBOX)
     toggle(fixture, DELETE_CHECKBOX)
     query<HTMLButtonElement>(fixture, 'button.btn-danger').click()
     expect(state.deleteEvent).toHaveBeenCalledWith(7, false)

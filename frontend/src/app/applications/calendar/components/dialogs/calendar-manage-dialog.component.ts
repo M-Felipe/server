@@ -46,7 +46,7 @@ type SettingsForm = FormGroup<{ [K in keyof CalendarSettingsValue]: FormControl<
 
 /*
   Management of a collaborative calendar:
-  - without `source`: creation (calendar administrators)
+  - without `source`: creation (calendar access and calendar administration permissions)
   - `source` managed by the user: edition of its settings and members, leave, deletion
   - other `source`: leave only, without reading the calendar (refused to a free/busy member)
 */

@@ -18,7 +18,7 @@
       <input id="calendar-event-delete-notify"
              class="form-check-input"
              type="checkbox"
-             [checked]="notifyMembers()"
+             [checked]="notifyMembers() === true"
              (change)="notifyMembers.set($any($event.target).checked)">
       <label class="form-check-label" for="calendar-event-delete-notify" l10nTranslate>calendar_notify_members</label>
     </div>

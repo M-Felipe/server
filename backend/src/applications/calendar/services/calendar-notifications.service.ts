@@ -21,7 +21,8 @@ interface NotifiedCalendar {
 
 /*
   Notifications of the collaborative calendars. The actor is never notified.
-  The recipients follow the access rule of the calendar: direct members and direct members of the member groups.
+  The recipients follow the access rule of the calendar: direct members and direct members of the member groups,
+  and only those who still have the calendar permission.
   These methods are called once the change is written: they log their errors instead of failing the request.
 */
 @Injectable()

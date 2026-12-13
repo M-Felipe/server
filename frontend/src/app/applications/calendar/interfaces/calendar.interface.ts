@@ -73,7 +73,7 @@ export interface CalendarCollaborativeSource extends CalendarSourceBase {
   role: CalendarRole
   linkedSpaceId: number | null
   memberCount: number
-  // false: only listed to an administrator, read only
+  // false: only listed to its managers and to administrators, read only
   enabled: boolean
 }
 

@@ -5,8 +5,8 @@ import { MS_PER_DAY } from '../utils/dates.js'
 import { CalendarCollaborativeManager } from './calendar-collaborative-manager.service.js'
 
 describe(CalendarCollaborativeManager.name, () => {
-  const user = { id: 7, isAdmin: false } as unknown as UserModel
-  const admin = { id: 1, isAdmin: true } as unknown as UserModel
+  const user = { id: 7, isAdmin: false, havePermission: () => true } as unknown as UserModel
+  const admin = { id: 1, isAdmin: true, havePermission: () => true } as unknown as UserModel
   const calendar = {
     id: 5,
     name: 'Team',
@@ -139,11 +139,23 @@ describe(CalendarCollaborativeManager.name, () => {
       ])
     })
 
-    it('should only include the disabled calendars for an administrator, without write rights', async () => {
-      membersQueries.findCollaborativeSourcesForUser.mockResolvedValue([])
-      await manager.listCollaborative(user)
-      expect(membersQueries.findCollaborativeSourcesForUser).toHaveBeenLastCalledWith(7, false)
+    it.each([CALENDAR_ROLE.FREE_BUSY, CALENDAR_ROLE.VIEWER, CALENDAR_ROLE.EDITOR])(
+      'should not list a disabled calendar to the role %s',
+      async (role) => {
+        membersQueries.findCollaborativeSourcesForUser.mockResolvedValue([{ ...source, enabled: false, role }])
+        await expect(manager.listCollaborative(user)).resolves.toEqual([])
+      }
+    )
 
+    it('should list a disabled calendar to its manager, without write rights', async () => {
+      membersQueries.findCollaborativeSourcesForUser.mockResolvedValue([{ ...source, enabled: false, role: CALENDAR_ROLE.MANAGER }])
+      await expect(manager.listCollaborative(user)).resolves.toMatchObject([
+        { enabled: false, canCreate: false, canEdit: false, canDelete: false, isManager: true }
+      ])
+      expect(membersQueries.findCollaborativeSourcesForUser).toHaveBeenLastCalledWith(7, true)
+    })
+
+    it('should list the disabled calendars of an administrator, without write rights', async () => {
       membersQueries.findCollaborativeSourcesForUser.mockResolvedValue([{ ...source, enabled: false, role: CALENDAR_ROLE.EDITOR }])
       const [listed] = await manager.listCollaborative(admin)
       expect(membersQueries.findCollaborativeSourcesForUser).toHaveBeenLastCalledWith(1, true)
@@ -163,12 +175,17 @@ describe(CalendarCollaborativeManager.name, () => {
       expect(membersQueries.findMembers).not.toHaveBeenCalled()
     })
 
+    it('should give the details of a disabled calendar to its manager', async () => {
+      given(CALENDAR_ROLE.MANAGER, disabled)
+      await expect(manager.get(user, 5)).resolves.toMatchObject({ enabled: false, isManager: true })
+    })
+
     it('should hide an unknown calendar, a calendar of others and a disabled calendar', async () => {
       given(null, null)
       await expectError(manager.get(user, 5), HttpStatus.NOT_FOUND, 'not_found')
       given(null)
       await expectError(manager.get(user, 5), HttpStatus.NOT_FOUND, 'not_found')
-      given(CALENDAR_ROLE.MANAGER, disabled)
+      given(CALENDAR_ROLE.EDITOR, disabled)
       await expectError(manager.get(user, 5), HttpStatus.NOT_FOUND, 'not_found')
       expect(membersQueries.findMembers).not.toHaveBeenCalled()
     })
@@ -183,6 +200,13 @@ describe(CalendarCollaborativeManager.name, () => {
 
   describe('create', () => {
     beforeEach(() => given(CALENDAR_ROLE.MANAGER))
+
+    it('should forbid the creation without the calendar permission', async () => {
+      const havePermission = vi.fn().mockReturnValue(false)
+      await expectError(manager.create({ id: 7, havePermission } as unknown as UserModel, createDto), HttpStatus.FORBIDDEN, 'forbidden')
+      expect(havePermission).toHaveBeenCalledWith('calendar_access')
+      expectNoWrite()
+    })
 
     it('should check the whitelists and the managers, then create the calendar with its members', async () => {
       await expect(manager.create(user, createDto)).resolves.toMatchObject({ id: 5, role: CALENDAR_ROLE.MANAGER })

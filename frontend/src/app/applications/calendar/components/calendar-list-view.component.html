@@ -14,7 +14,7 @@
             @let look = appearance()(item.event);
             <article
               class="calendar-event-card"
-              [class.calendar-event-card--interactive]="item.event.canEdit"
+              [class.calendar-event-card--interactive]="!item.event.masked"
               [class.calendar-event-card--all-day]="item.isAllDayOnDay"
               [class.calendar-event-card--masked]="item.event.masked"
               [style.--cal-event-color]="look.color"

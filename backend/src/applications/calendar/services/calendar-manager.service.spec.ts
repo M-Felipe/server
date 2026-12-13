@@ -935,17 +935,18 @@ describe(CalendarManager.name, () => {
 
       it.each([
         ['viewer', CALENDAR_ROLE.VIEWER],
-        ['free/busy', CALENDAR_ROLE.FREE_BUSY],
-        ['non member', null]
+        ['free/busy', CALENDAR_ROLE.FREE_BUSY]
       ])('should forbid the creation to a %s', async (_name, role) => {
         membership(role)
         await expectHttpError(manager.create(editAll(), input), HttpStatus.FORBIDDEN)
         expect(queries.create).not.toHaveBeenCalled()
       })
 
-      it('should forbid an administrator who is not a member', async () => {
+      it('should hide the calendar from a non member, administrators included', async () => {
         membership(null)
-        await expectHttpError(manager.create(withPermission(admin, true), input), HttpStatus.FORBIDDEN)
+        await expectHttpError(manager.create(editAll(), input), HttpStatus.NOT_FOUND)
+        await expectHttpError(manager.create(withPermission(admin, true), input), HttpStatus.NOT_FOUND)
+        expect(queries.create).not.toHaveBeenCalled()
       })
 
       it('should answer 404 for an unknown calendar', async () => {
@@ -1131,13 +1132,19 @@ describe(CalendarManager.name, () => {
       })
 
       it.each([
-        ['a calendar of others', true, HttpStatus.FORBIDDEN],
-        ['a disabled calendar', false, HttpStatus.NOT_FOUND]
-      ])('should refuse %s', async (_name, enabled, status) => {
-        membership(null, enabled)
-        membersQueries.findCollaborativeSourcesForUser.mockResolvedValue([])
-        await expectHttpError(manager.list(plain(), from, to, ['personal', CALENDAR_ID]), status)
+        ['a calendar of others', []],
+        ['a disabled calendar of which the user is an editor', [{ ...source(3, CALENDAR_ROLE.EDITOR), enabled: false }]]
+      ])('should answer 404 for %s', async (_name, memberships) => {
+        membersQueries.findCollaborativeSourcesForUser.mockResolvedValue(memberships)
+        await expectHttpError(manager.list(plain(), from, to, ['personal', 3]), HttpStatus.NOT_FOUND)
         expect(queries.listInRange).not.toHaveBeenCalled()
+      })
+
+      it('should give no event of a disabled calendar to its manager, without failing the listing', async () => {
+        membersQueries.findCollaborativeSourcesForUser.mockResolvedValue([{ ...source(3, CALENDAR_ROLE.MANAGER), enabled: false }])
+        queries.listInRange.mockResolvedValue([])
+        await expect(manager.list(plain(), from, to, ['personal', 3])).resolves.toEqual([])
+        expect(queries.listInRange).toHaveBeenCalledWith(user.id, [], from, to)
       })
 
       it('should answer 404 for an unknown calendar', async () => {
@@ -1472,7 +1479,7 @@ describe(CalendarManager.name, () => {
 
     it.each([
       ['the personal calendar to a guest', guest, 'personal' as const, null, true, HttpStatus.FORBIDDEN, 'forbidden'],
-      ['a calendar of others', user, 'cal:3' as const, null, true, HttpStatus.FORBIDDEN, 'forbidden'],
+      ['a calendar of others', user, 'cal:3' as const, null, true, HttpStatus.NOT_FOUND, 'not_found'],
       ['a disabled calendar, hidden from its members', user, 'cal:3' as const, CALENDAR_ROLE.MANAGER, false, HttpStatus.NOT_FOUND, 'not_found'],
       [
         'a disabled calendar to an administrator member',

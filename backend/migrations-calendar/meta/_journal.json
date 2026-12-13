@@ -29,6 +29,13 @@
       "when": 1797123413192,
       "tag": "0003_collaborative_calendars",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "5",
+      "when": 1797130016361,
+      "tag": "0004_calendar_space_set_null",
+      "breakpoints": true
     }
   ]
 }

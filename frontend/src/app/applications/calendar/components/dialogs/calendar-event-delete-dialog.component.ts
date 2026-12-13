@@ -22,8 +22,11 @@ export class CalendarEventDeleteDialogComponent implements OnInit {
   protected readonly icons = { LucideCalendarX }
   protected readonly locale = inject<L10nLocale>(L10N_LOCALE)
   protected period = ''
-  // Asked for a collaborative calendar only: the personal one has no members
-  protected readonly notifyMembers = signal(true)
+  /*
+    Collaborative calendars only: the personal one has no members. A checked box notifies every member.
+    Untouched, nothing is sent and the server notifies the members who asked for it.
+  */
+  protected readonly notifyMembers = signal<boolean | undefined>(undefined)
   // This dialog's own modal: it may no longer be the topmost one (or be already closed) when the request completes
   private readonly modalRef = inject(BsModalRef, { optional: true })
   private readonly layout = inject(LayoutService)

@@ -42,6 +42,10 @@
               }
               {{ look.title }}
             </div>
+            <!-- An event which can be edited shows it in its own dialog -->
+            @if (item.event.description && !item.event.canEdit) {
+              <p class="calendar-day-dialog__description">{{ item.event.description }}</p>
+            }
             @if (look.sourceName || item.event.location || item.event.meetingUrl) {
               <div class="calendar-day-dialog__meta">
                 @if (look.sourceName) {

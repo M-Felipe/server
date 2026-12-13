@@ -130,13 +130,16 @@ describe('Collaborative calendar events (e2e)', () => {
     })
   })
 
-  it('should forbid the creation to a viewer, a free/busy member, a non member and a guest', async () => {
+  it('should forbid the creation to a viewer and a free/busy member, and hide the calendar from non members', async () => {
     const body = { calendarId, title: 'x', ...slot('2027-03-11', '09:00', '10:00') }
-    for (const as of [viewer, freeBusy, outsider, admin, guest]) {
+    for (const as of [viewer, freeBusy]) {
       expect((await create(as, body)).statusCode).toEqual(403)
     }
+    for (const as of [outsider, admin, guest]) {
+      expect((await create(as, body)).statusCode).toEqual(404)
+    }
     expect((await create(editor, { ...body, calendarId: 2_147_483_647 })).statusCode).toEqual(404)
-    expect((await create(editor, { ...body, calendarId: otherCalendarId })).statusCode).toEqual(403)
+    expect((await create(editor, { ...body, calendarId: otherCalendarId })).statusCode).toEqual(404)
   })
 
   it('should warn about the conflicts of every calendar of the user', async () => {
@@ -224,7 +227,7 @@ describe('Collaborative calendar events (e2e)', () => {
       for (const response of [await get(as, editorEventId), await patch(as, editorEventId, { title: 'x' }), await remove(as, editorEventId)]) {
         expect(response.statusCode).toEqual(404)
       }
-      expect((await list(as, `${calendarId}`)).statusCode).toEqual(403)
+      expect((await list(as, `${calendarId}`)).statusCode).toEqual(404)
       expect((await list(as)).json()).toEqual([])
     }
   })
@@ -245,7 +248,7 @@ describe('Collaborative calendar events (e2e)', () => {
     const shared = await list(editor, `${calendarId}`)
     expect(shared.json().map((event: { id: number }) => event.id)).not.toContain(personalEventId)
 
-    expect((await list(editor, `${calendarId},${otherCalendarId}`)).statusCode).toEqual(403)
+    expect((await list(editor, `${calendarId},${otherCalendarId}`)).statusCode).toEqual(404)
     expect((await list(editor, `${calendarId},2147483647`)).statusCode).toEqual(404)
     expect((await list(editor, 'abc')).statusCode).toEqual(400)
     expect((await list(editor, '')).statusCode).toEqual(400)
@@ -265,8 +268,11 @@ describe('Collaborative calendar events (e2e)', () => {
       expect((await get(as, editorEventId)).statusCode).toEqual(404)
       expect((await patch(as, editorEventId, { title: 'x' })).statusCode).toEqual(404)
       expect((await remove(as, editorEventId)).statusCode).toEqual(404)
-      expect((await list(as, `${calendarId}`)).statusCode).toEqual(404)
     }
+    expect((await list(editor, `${calendarId}`)).statusCode).toEqual(404)
+    // Listed to its manager, who can enable it again, but without any event.
+    const listed = await list(manager, `${calendarId}`)
+    expect([listed.statusCode, listed.json()]).toEqual([200, []])
     expect((await create(manager, { calendarId, title: 'x', ...slot('2027-03-20', '09:00', '10:00') })).statusCode).toEqual(404)
     expect(await eventQueries.findById(editorEventId)).toBeDefined()
   })

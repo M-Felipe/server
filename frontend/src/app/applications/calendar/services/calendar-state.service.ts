@@ -35,7 +35,12 @@ interface EventsRequest {
   to: string
   calendarIds: string[]
   generation: number
+  // Sent again after the calendars were reloaded: a new refusal is an error
+  retry: boolean
 }
+
+// Answers of a listing naming a calendar the user may no longer read
+const LOST_SOURCE_STATUSES: readonly number[] = [403, 404]
 
 // A preference change the API has not acknowledged yet
 interface PreferenceUpdate {
@@ -150,6 +155,8 @@ export class CalendarStateService {
   private sourcesPendingEpoch: number | null = null
   // Latest sources request: the response of an older one is dropped
   private sourcesRequest = 0
+  // The calendars are reloaded after a refused listing
+  private recovering = false
 
   constructor() {
     this.eventsRequest$
@@ -312,9 +319,9 @@ export class CalendarStateService {
     return `${range.start.toISOString()}|${range.end.toISOString()}|${calendarIds.join(',')}`
   }
 
-  private load(range: CalendarRange, force: boolean): void {
-    // The calendars to list are unknown yet: the window is fetched once they are
-    if (!this._sourcesReady()) return
+  private load(range: CalendarRange, force: boolean, retry = false): void {
+    // The calendars to list are unknown (or outdated) yet: the window is fetched once they are
+    if (!this._sourcesReady() || (this.recovering && !force)) return
     const calendarIds = this.calendarIds()
     const key = this.windowKey(range, calendarIds)
     // Without any calendar there is nothing to ask: the API would list the personal one
@@ -334,7 +341,7 @@ export class CalendarStateService {
     this.pendingKey = key
     this._loading.set(true)
     this._error.set(null)
-    this.eventsRequest$.next({ key, from: range.start.toISOString(), to: range.end.toISOString(), calendarIds, generation: this.generation })
+    this.eventsRequest$.next({ key, from: range.start.toISOString(), to: range.end.toISOString(), calendarIds, generation: this.generation, retry })
   }
 
   private fetchEvents(request: EventsRequest): Observable<{ request: EventsRequest; events: CalendarEventModel[] }> {
@@ -344,13 +351,26 @@ export class CalendarStateService {
         if (request.generation === this.generation) {
           this.pendingKey = null
           this.loadedKey = null
-          this._events.set([])
-          this._error.set(e?.error?.message ?? e?.message ?? 'Unable to load the events')
-          this._loading.set(false)
+          if (!request.retry && LOST_SOURCE_STATUSES.includes(e?.status)) {
+            this.recoverSources()
+          } else {
+            this._events.set([])
+            this._error.set(e?.error?.message ?? e?.message ?? 'Unable to load the events')
+            this._loading.set(false)
+          }
         }
         return EMPTY
       })
     )
+  }
+
+  /* An access was probably lost: the calendars which are gone leave the selection, then the window is listed once more */
+  private recoverSources(): void {
+    if (this.recovering) return
+    this.recovering = true
+    this.generation++
+    this.cache.clear()
+    this.loadSources(true)
   }
 
   /*
@@ -393,7 +413,11 @@ export class CalendarStateService {
       })
       this._sourcesError.set(failed)
       this._sourcesReady.set(true)
-      if (changed) this.load(this.fetchRange(), false)
+      if (changed) {
+        const retry = this.recovering
+        this.recovering = false
+        this.load(this.fetchRange(), false, retry)
+      }
       this.sourcesLoaded$.next()
     })
   }
@@ -406,6 +430,7 @@ export class CalendarStateService {
         // The user may have changed while the request was in flight
         if (this.userId() !== userId) return
         this.generation++
+        this.recovering = false
         this.cache.clear()
         this.eventsRequest$.next(null)
         this.pendingKey = null
@@ -473,6 +498,7 @@ export class CalendarStateService {
   private reset(): void {
     this.generation++
     this.epoch++
+    this.recovering = false
     this.eventsRequest$.next(null)
     this.pendingKey = null
     this.loadedKey = null

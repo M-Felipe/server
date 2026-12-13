@@ -60,7 +60,8 @@ export function calendarSourceKey(calendarId: number | null): CalendarSourceKey 
   return calendarId === null ? 'personal' : `cal:${calendarId}`
 }
 
-/* Availability of an event: only `busy` events take part in the conflict detection. */
+/* Availability of an event: only `busy` events take part in the conflict detection.
+   An all-day event is `free` unless asked otherwise, so by default it is not blocked by a `block` calendar, nor blocks. */
 export const CALENDAR_BUSY_STATUS = {
   BUSY: 'busy',
   FREE: 'free'

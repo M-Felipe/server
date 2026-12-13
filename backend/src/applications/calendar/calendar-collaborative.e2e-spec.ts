@@ -17,6 +17,7 @@ import { CalendarMembersQueries } from './services/calendar-members-queries.serv
 import { MS_PER_DAY } from './utils/dates.js'
 
 const CALENDARS_URL = `${CALENDAR_ROUTE.BASE}/${CALENDAR_ROUTE.CALENDARS}`
+const EVENTS_URL = `${CALENDAR_ROUTE.BASE}/${CALENDAR_ROUTE.EVENTS}`
 const SOURCES_URL = `${CALENDARS_URL}/${CALENDAR_ROUTE.COLLABORATIVE}`
 
 interface TestUser {
@@ -35,6 +36,7 @@ describe('Collaborative calendars (e2e)', () => {
   let member: TestUser
   let groupMember: TestUser
   let outsider: TestUser
+  let adminPermissionOnly: TestUser
   let admin: TestUser
   let guest: TestUser
   let groupId: number
@@ -61,6 +63,7 @@ describe('Collaborative calendars (e2e)', () => {
     member = await createTestUser(USER_PERMISSION.CALENDAR)
     groupMember = await createTestUser(USER_PERMISSION.CALENDAR)
     outsider = await createTestUser(managerPermissions)
+    adminPermissionOnly = await createTestUser(USER_PERMISSION.CALENDAR_ADMIN)
     // No application permission: the administrator requests rely on the role bypass.
     admin = await createTestUser('', USER_ROLE.ADMINISTRATOR)
     guest = await createTestUser(managerPermissions, USER_ROLE.GUEST)
@@ -94,6 +97,18 @@ describe('Collaborative calendars (e2e)', () => {
     const body = { name: namePrefix, members: [{ userId: member.user.id, role: CALENDAR_ROLE.MANAGER }] }
     expect((await create(member, body)).statusCode).toEqual(403)
     expect((await create(guest, body)).statusCode).toEqual(403)
+  })
+
+  it('should require calendar_access along with calendar_admin, except from an administrator', async () => {
+    const body = (as: TestUser) => ({ name: `${namePrefix}-access`, members: [{ userId: as.user.id, role: CALENDAR_ROLE.MANAGER }] })
+    const refused = await create(adminPermissionOnly, body(adminPermissionOnly))
+    expect([refused.statusCode, refused.json().code]).toEqual([403, 'forbidden'])
+    for (const as of [owner, admin]) {
+      const res = await create(as, body(as))
+      expect(res.statusCode).toEqual(201)
+      // removed at once: the following tests expect no calendar
+      await queries.deleteNow(res.json().id)
+    }
   })
 
   it('should reject invalid members', async () => {
@@ -229,14 +244,24 @@ describe('Collaborative calendars (e2e)', () => {
   })
 
   it('should disable the calendar, then let its manager restore it', async () => {
+    const event = { calendarId, title: namePrefix, startAt: '2027-03-10T09:00:00.000Z', endAt: '2027-03-10T10:00:00.000Z' }
+    expect((await app.inject({ method: 'POST', url: EVENTS_URL, headers: headers(owner), body: event })).statusCode).toEqual(201)
     expect((await remove(owner, true)).statusCode).toEqual(204) // deleteNow is reserved to administrators
     const stored = await queries.findCalendarById(calendarId)
     expect(stored).toMatchObject({ enabled: false })
     expect(stored!.disabledAt).toBeInstanceOf(Date)
 
-    expect((await getSources(owner)).json()).toEqual([])
-    expect((await get(owner)).statusCode).toEqual(404)
+    // Only the managers and the administrators still see it.
+    expect((await getSources(owner)).json()).toMatchObject([
+      { calendarId, enabled: false, isManager: true, canCreate: false, canEdit: false, canDelete: false }
+    ])
+    expect((await getSources(groupMember)).json()).toEqual([])
+    expect((await get(owner)).statusCode).toEqual(200)
+    expect((await get(groupMember)).statusCode).toEqual(404)
     expect((await get(admin)).statusCode).toEqual(200)
+    const listed = await listEvents(owner, `personal,${calendarId}`)
+    expect([listed.statusCode, listed.json()]).toEqual([200, []])
+    expect((await listEvents(groupMember, `${calendarId}`)).statusCode).toEqual(404)
     const left = await leave(groupMember)
     expect(left.statusCode).toEqual(400)
     expect(left.json().code).toBe('calendar_disabled')
@@ -244,6 +269,22 @@ describe('Collaborative calendars (e2e)', () => {
     const restored = await put(owner, { enabled: true })
     expect(restored.statusCode).toEqual(200)
     expect(restored.json()).toMatchObject({ enabled: true, disabledAt: null })
+  })
+
+  it('should keep the calendar and its events when its space is deleted', async () => {
+    const doomed = `${namePrefix}-doomed`
+    const doomedSpaceId = await spacesQueries.createSpace({ name: doomed, alias: doomed, enabled: true } as any)
+    const res = await create(admin, { name: doomed, spaceId: doomedSpaceId, members: [{ userId: owner.user.id, role: CALENDAR_ROLE.MANAGER }] })
+    expect(res.statusCode).toEqual(201)
+    const id: number = res.json().id
+    createdCalendarIds.push(id)
+    const event = { calendarId: id, title: doomed, startAt: '2027-03-11T09:00:00.000Z', endAt: '2027-03-11T10:00:00.000Z' }
+    expect((await app.inject({ method: 'POST', url: EVENTS_URL, headers: headers(owner), body: event })).statusCode).toEqual(201)
+
+    await expect(spacesQueries.deleteSpace(doomedSpaceId, true)).resolves.toBe(true)
+
+    expect(await queries.findCalendarById(id)).toMatchObject({ spaceId: null, enabled: true })
+    expect((await listEvents(owner, `${id}`)).json()).toMatchObject([{ title: doomed, calendarId: id }])
   })
 
   it('should permanently delete the calendars disabled for more than 30 days', async () => {
@@ -294,6 +335,11 @@ describe('Collaborative calendars (e2e)', () => {
 
   function getSources(as: TestUser) {
     return app.inject({ method: 'GET', url: SOURCES_URL, headers: headers(as) })
+  }
+
+  function listEvents(as: TestUser, calendarIds: string) {
+    const query = { from: '2027-03-01T00:00:00.000Z', to: '2027-04-01T00:00:00.000Z', calendarIds }
+    return app.inject({ method: 'GET', url: EVENTS_URL, headers: headers(as), query })
   }
 
   function create(as: TestUser, body: Record<string, unknown>) {

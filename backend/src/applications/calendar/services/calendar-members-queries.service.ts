@@ -1,12 +1,12 @@
 import { Inject, Injectable } from '@nestjs/common'
-import { and, asc, count, countDistinct, desc, eq, getTableColumns, inArray, lt, lte, or, type SQL, sql } from 'drizzle-orm'
-import { alias } from 'drizzle-orm/mysql-core'
+import { and, asc, count, countDistinct, desc, eq, exists, getTableColumns, inArray, lt, lte, or, type SQL, sql } from 'drizzle-orm'
+import { alias, type AnyMySqlColumn } from 'drizzle-orm/mysql-core'
 import { DB_TOKEN_PROVIDER } from '../../../infrastructure/database/constants.js'
 import type { DBSchema } from '../../../infrastructure/database/interfaces/database.interface.js'
 import { dbCheckAffectedRows, dbGetInsertedId } from '../../../infrastructure/database/utils.js'
 import { GROUP_TYPE } from '../../users/constants/group.js'
 import { MEMBER_TYPE } from '../../users/constants/member.js'
-import { USER_ROLE } from '../../users/constants/user.js'
+import { USER_PERMISSION, USER_ROLE } from '../../users/constants/user.js'
 import { groups } from '../../users/schemas/groups.schema.js'
 import { usersGroups } from '../../users/schemas/users-groups.schema.js'
 import { userFullNameSQL, users } from '../../users/schemas/users.schema.js'
@@ -81,7 +81,8 @@ export class CalendarMembersQueries {
     return row?.role ?? null
   }
 
-  /* Every active user with access to the calendar, with the same rule as `isMembershipOf`: subgroups give no access. */
+  /* Every active member of the calendar allowed to use the calendar application, so that nobody else gets its
+     titles and dates. Members follow the rule of `isMembershipOf`: subgroups give no access. */
   async findRecipients(calendarId: number): Promise<CalendarRecipient[]> {
     const rows = await this.db
       .select({
@@ -96,7 +97,7 @@ export class CalendarMembersQueries {
         calendarUserPreferences,
         and(eq(calendarUserPreferences.userId, users.id), eq(calendarUserPreferences.sourceKey, calendarSourceKey(calendarId)))
       )
-      .where(and(eq(calendarMembers.calendarId, calendarId), eq(users.isActive, true)))
+      .where(and(eq(calendarMembers.calendarId, calendarId), eq(users.isActive, true), this.canUseCalendar()))
       .groupBy(users.id)
     return rows.map((row) => ({ ...row, notifyOnEvents: row.notifyOnEvents === 1 }))
   }
@@ -260,6 +261,26 @@ export class CalendarMembersQueries {
     return or(
       eq(calendarMembers.userId, userId),
       sql`${calendarMembers.groupId} IN (SELECT ${usersGroups.groupId} FROM ${usersGroups} WHERE ${usersGroups.userId} = ${userId})`
+    ) as SQL
+  }
+
+  /*
+    The SQL form of `UserModel.havePermission(CALENDAR)` on the `users` row of the outer query: administrators always,
+    guests by their fixed permissions, users by their own permissions or those of their groups, links never.
+  */
+  private canUseCalendar(): SQL {
+    const userGroups = alias(usersGroups, 'permission_users_groups')
+    const permissionGroups = alias(groups, 'permission_groups')
+    const grants = (permissions: AnyMySqlColumn): SQL => sql`FIND_IN_SET(${USER_PERMISSION.CALENDAR}, ${permissions})`
+    const grantedByGroup = this.db
+      .select({ id: permissionGroups.id })
+      .from(userGroups)
+      .innerJoin(permissionGroups, eq(permissionGroups.id, userGroups.groupId))
+      .where(and(eq(userGroups.userId, users.id), grants(permissionGroups.permissions)))
+    return or(
+      // Guests always have the calendar permission (GUEST_PERMISSION).
+      inArray(users.role, [USER_ROLE.ADMINISTRATOR, USER_ROLE.GUEST]),
+      and(eq(users.role, USER_ROLE.USER), or(grants(users.permissions), exists(grantedByGroup)))
     ) as SQL
   }
 

@@ -13,6 +13,7 @@ import {
   CALENDAR_TIMEZONE_DEFAULT,
   CALENDAR_WRITE_ROLES,
   type CalendarBusyStatus,
+  type CalendarRole,
   calendarSourceKey,
   PERSONAL_CALENDAR
 } from '../constants/calendar.js'
@@ -118,9 +119,6 @@ export class CalendarManager {
       const source = await this.findCalendarSource(user, calendarId)
       if (!source) {
         this.failCalendarNotFound()
-      }
-      if (source.role === null) {
-        this.failForbidden()
       }
       if (!source.enabled) {
         this.fail(CALENDAR_ERROR.CALENDAR_DISABLED, HttpStatus.FORBIDDEN, 'The preferences of a disabled calendar cannot be changed')
@@ -267,7 +265,7 @@ export class CalendarManager {
         }
       } else {
         const source = await this.findCalendarSource(user, event.calendarId)
-        if (source && source.role !== null && source.role !== CALENDAR_ROLE.FREE_BUSY) {
+        if (source && source.role !== CALENDAR_ROLE.FREE_BUSY) {
           return { event, source }
         }
       }
@@ -275,18 +273,26 @@ export class CalendarManager {
     throw new HttpException(EVENT_NOT_FOUND, HttpStatus.NOT_FOUND)
   }
 
-  /* undefined for an unknown calendar, or a disabled one the user cannot see. `role` is null for a non member. */
-  private async findCalendarSource(user: UserModel, calendarId: number): Promise<CalendarEventSource | undefined> {
+  /* undefined for an unknown calendar, a calendar the user is not a member of, or a disabled one they cannot see:
+     all answered by the same 404, so that the existence of a calendar is not disclosed. */
+  private async findCalendarSource(user: UserModel, calendarId: number): Promise<(CalendarEventSource & { role: CalendarRole }) | undefined> {
     const calendar = await this.membersQueries.findCalendarById(calendarId)
     if (!calendar || (!calendar.enabled && !user.isAdmin)) {
       return undefined
     }
     const role = await this.membersQueries.findMemberRole(user.id, calendarId, user.isAdmin)
+    if (role === null) {
+      return undefined
+    }
     const { name, color, enabled, timezone, conflictPolicy } = calendar
     return { calendarId, name, color, role, enabled, timezone, conflictPolicy }
   }
 
-  /* The sources of a listing: 404 for an unknown calendar, 403 for a calendar the user is not a member of. */
+  /*
+    The sources of a listing: 404 for an unknown calendar or one the user is not a member of.
+    A manager is listed their disabled calendars, to enable them again: requesting one gives no event, not an error
+    that would fail the whole listing.
+  */
   private async findListSources(
     user: UserModel,
     requested: NonNullable<ListCalendarEventsDto['calendarIds']>
@@ -305,16 +311,16 @@ export class CalendarManager {
       return sources
     }
     // One query for all the memberships of the user, instead of one lookup per requested calendar.
-    const memberships = await this.membersQueries.findCollaborativeSourcesForUser(user.id, user.isAdmin)
+    const memberships = await this.membersQueries.findCollaborativeSourcesForUser(user.id, true)
     for (const calendarId of calendarIds) {
       const membership = memberships.find((m) => m.id === calendarId)
-      if (!membership) {
-        if (await this.findCalendarSource(user, calendarId)) {
-          this.failForbidden()
-        }
+      if (!membership || (!membership.enabled && !user.isAdmin && membership.role !== CALENDAR_ROLE.MANAGER)) {
         this.failCalendarNotFound()
       }
-      sources.set(calendarId, this.toEventSource(membership))
+      // Only an administrator member reads the events of a disabled calendar.
+      if (membership.enabled || user.isAdmin) {
+        sources.set(calendarId, this.toEventSource(membership))
+      }
     }
     return sources
   }
@@ -334,7 +340,7 @@ export class CalendarManager {
     if (!source) {
       this.failCalendarNotFound()
     }
-    if (source.role === null || !CALENDAR_WRITE_ROLES.includes(source.role)) {
+    if (!CALENDAR_WRITE_ROLES.includes(source.role)) {
       this.failForbidden()
     }
     this.assertEnabled(source)

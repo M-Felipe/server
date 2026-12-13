@@ -91,7 +91,8 @@ export class CalendarMonthViewComponent {
 
   onChipClick(domEvent: MouseEvent, event: CalendarEventModel) {
     domEvent.stopPropagation()
-    if (!event.canEdit) return
+    // A free/busy slot has nothing more to show
+    if (event.masked) return
     this.eventClick.emit(event)
   }
 

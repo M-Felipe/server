@@ -20,6 +20,7 @@
         @let name = source.scope === 'personal' ? ('calendar_source_personal' | translate: locale.language) : source.name;
         @let checkId = idPrefix + '-check-' + source.id;
         @let paletteId = idPrefix + '-palette-' + source.id;
+        @let optionsId = idPrefix + '-options-' + source.id;
         <li
           class="calendar-source"
           [class.calendar-source--disabled]="isDisabled(source)"
@@ -41,11 +42,11 @@
               [attr.data-color-toggle]="source.id"
               [attr.aria-label]="('calendar_color' | translate: locale.language) + ': ' + name"
               [attr.title]="'calendar_color' | translate: locale.language"
-              [attr.aria-expanded]="paletteKey() === source.id"
-              [attr.aria-controls]="paletteKey() === source.id ? paletteId : null"
+              [attr.aria-expanded]="isOpen(source, 'color')"
+              [attr.aria-controls]="isOpen(source, 'color') ? paletteId : null"
               [disabled]="isDisabled(source)"
-              (click)="togglePalette(source)"
-              (keydown.escape)="closePalette($event)"
+              (click)="togglePanel(source, 'color')"
+              (keydown.escape)="closePanel($event)"
             >
               <span class="calendar-source__dot" aria-hidden="true"></span>
             </button>
@@ -58,6 +59,20 @@
                 <span class="calendar-source__badge">{{ roleLabelKeys[source.role] | translate: locale.language }}</span>
               }
             </label>
+            <button
+              type="button"
+              class="calendar-source__options"
+              [attr.data-options-toggle]="source.id"
+              [attr.aria-label]="('calendar_options' | translate: locale.language) + ': ' + name"
+              [attr.title]="'calendar_options' | translate: locale.language"
+              [attr.aria-expanded]="isOpen(source, 'options')"
+              [attr.aria-controls]="isOpen(source, 'options') ? optionsId : null"
+              [disabled]="isDisabled(source)"
+              (click)="togglePanel(source, 'options')"
+              (keydown.escape)="closePanel($event)"
+            >
+              <svg [lucideIcon]="icons.LucideSlidersHorizontal" aria-hidden="true"></svg>
+            </button>
             @if (source.isManager && source.scope === 'collaborative') {
               <button
                 type="button"
@@ -81,8 +96,41 @@
             }
           </div>
 
-          @if (paletteKey() === source.id) {
-            <div class="calendar-palette" [id]="paletteId" (keydown.escape)="closePalette($event)">
+          @if (isOpen(source, 'options')) {
+            <div
+              class="calendar-options"
+              [id]="optionsId"
+              role="group"
+              [attr.aria-label]="('calendar_options' | translate: locale.language) + ': ' + name"
+              (keydown.escape)="closePanel($event)"
+            >
+              @if (canBeNotified(source)) {
+                <label class="calendar-options__item">
+                  <input
+                    type="checkbox"
+                    class="calendar-source__check"
+                    data-option="notifyOnEvents"
+                    [checked]="source.preferences.notifyOnEvents"
+                    (change)="setOption(source, 'notifyOnEvents', $event)"
+                  />
+                  <span l10nTranslate>calendar_notify_events</span>
+                </label>
+              }
+              <label class="calendar-options__item">
+                <input
+                  type="checkbox"
+                  class="calendar-source__check"
+                  data-option="includeInConflictCheck"
+                  [checked]="source.preferences.includeInConflictCheck"
+                  (change)="setOption(source, 'includeInConflictCheck', $event)"
+                />
+                <span l10nTranslate>calendar_include_in_conflicts</span>
+              </label>
+            </div>
+          }
+
+          @if (isOpen(source, 'color')) {
+            <div class="calendar-palette" [id]="paletteId" (keydown.escape)="closePanel($event)">
               <div
                 class="calendar-palette__swatches"
                 role="radiogroup"

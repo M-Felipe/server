@@ -135,7 +135,7 @@ export class CalendarComponent {
       )
       .subscribe((event) => {
         this.clearLink()
-        if (event) this.openEditDialog(event)
+        if (event) this.openEvent(event)
       })
 
     if (this.compactMedia) {
@@ -189,6 +189,15 @@ export class CalendarComponent {
     this.openCreateDialog(slot.day, slot.time, slot.allDay)
   }
 
+  // Edition when allowed, otherwise the event is only shown
+  openEvent(event: CalendarEventModel) {
+    if (event.canEdit) {
+      this.openEditDialog(event)
+    } else if (!event.masked) {
+      this.openReadOnlyDialog(event)
+    }
+  }
+
   openEditDialog(event: CalendarEventModel) {
     if (!event.canEdit) return
     this.layout.openDialog(CalendarEventDialogComponent, 'md', {
@@ -206,6 +215,13 @@ export class CalendarComponent {
   openDayEventsDialog(day: CalendarDayKey) {
     this.layout.openDialog(CalendarDayEventsDialogComponent, 'md', {
       initialState: { day, canCreate: this.canCreate() }
+    })
+  }
+
+  // The day dialog limited to the linked event: it offers no action the user does not have
+  private openReadOnlyDialog(event: CalendarEventModel) {
+    this.layout.openDialog(CalendarDayEventsDialogComponent, 'md', {
+      initialState: { day: event.startDayKey, events: [event] }
     })
   }
 
@@ -235,7 +251,8 @@ export class CalendarComponent {
   // `null`: the personal calendar
   private showCalendar(calendarId: number | null) {
     const source = this.state.calendars().find((s) => s.calendarId === calendarId)
-    if (!source || source.preferences.visibleInOverlay) return
+    // A disabled calendar has no event to show, and its preferences cannot be changed
+    if (!source || source.preferences.visibleInOverlay || (source.scope === 'collaborative' && !source.enabled)) return
     this.state.toggleSource(source.id, true).subscribe({
       error: () => this.layout.sendNotification('error', CALENDAR_TITLE, 'calendar_preference_error')
     })

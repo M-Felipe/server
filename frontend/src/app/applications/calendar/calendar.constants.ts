@@ -54,17 +54,24 @@ export const CALENDAR_MENU: AppMenu = {
   icon: CALENDAR_ICON,
   link: CALENDAR_PATH.BASE,
   matchLink: new RegExp(`^${CALENDAR_PATH.BASE}(?:[/?]|$)`),
-  checks: [
-    { negate: true, prop: 'user', value: 'isLink' },
-    { negate: true, prop: 'user', value: 'isGuest' }
-  ],
+  checks: [{ negate: true, prop: 'user', value: 'isLink' }],
+  // The sidebar of the screen lists the submenus: one of them is displayed, a guest has no personal calendar
   submenus: [
     {
       id: USER_PERMISSION.CALENDAR,
       title: 'calendar_personal',
       icon: CALENDAR_ICON,
       link: CALENDAR_PATH.BASE,
-      matchLink: new RegExp(`^${CALENDAR_PATH.BASE}(?:[/?]|$)`)
+      matchLink: new RegExp(`^${CALENDAR_PATH.BASE}(?:[/?]|$)`),
+      checks: [{ negate: true, prop: 'user', value: 'isGuest' }]
+    },
+    {
+      id: USER_PERMISSION.CALENDAR,
+      title: CALENDAR_TITLE,
+      icon: CALENDAR_ICON,
+      link: CALENDAR_PATH.BASE,
+      matchLink: new RegExp(`^${CALENDAR_PATH.BASE}(?:[/?]|$)`),
+      checks: [{ negate: false, prop: 'user', value: 'isGuest' }]
     }
   ]
 } as const

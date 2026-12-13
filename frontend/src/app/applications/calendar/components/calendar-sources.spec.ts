@@ -1,13 +1,14 @@
 import { signal } from '@angular/core'
 import { ComponentFixture, TestBed } from '@angular/core/testing'
 import { ActivatedRoute, convertToParamMap, Router } from '@angular/router'
+import { USER_PERMISSION } from '@sync-in-server/backend/src/applications/users/constants/user'
 import { provideL10nTranslation } from 'angular-l10n'
 import { BehaviorSubject, of, throwError } from 'rxjs'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { LayoutService } from '../../../layout/layout.service'
 import { NavbarSearchService } from '../../../layout/navbar/services/navbar-search.service'
 import { UserService } from '../../users/user.service'
-import { CALENDAR_COLOR_SWATCHES, CALENDAR_STORAGE_KEY, CALENDAR_VIEW_MODE } from '../calendar.constants'
+import { CALENDAR_COLOR_SWATCHES, CALENDAR_ROLE, CALENDAR_STORAGE_KEY, CALENDAR_VIEW_MODE } from '../calendar.constants'
 import type { CalendarSource, CalendarViewMode } from '../interfaces/calendar.interface'
 import { CalendarEventModel } from '../models/calendar-event.model'
 import { CalendarService } from '../services/calendar.service'
@@ -44,6 +45,8 @@ function createMockState() {
 describe('Calendar sources', () => {
   let state: ReturnType<typeof createMockState>
   let admin: boolean
+  // Permissions of the user when `admin` is not enough to tell them
+  let granted: USER_PERMISSION[] | null
   let layout: Record<'openDialog' | 'closeDialog' | 'sendNotification' | 'setBreadcrumbIcon' | 'setBreadcrumbNav' | 'openUrl', any> & {
     resizeEvent: BehaviorSubject<null>
   }
@@ -52,6 +55,7 @@ describe('Calendar sources', () => {
     localStorage.clear()
     state = createMockState()
     admin = false
+    granted = null
     layout = {
       resizeEvent: new BehaviorSubject(null),
       openDialog: vi.fn(),
@@ -85,7 +89,7 @@ describe('Calendar sources', () => {
         { provide: Router, useValue: {} },
         { provide: LayoutService, useValue: layout },
         { provide: NavbarSearchService, useValue: { viewFilter: signal('') } },
-        { provide: UserService, useValue: { userHavePermission: () => admin } }
+        { provide: UserService, useValue: { userHavePermission: (permission: USER_PERMISSION) => granted?.includes(permission) ?? admin } }
       ]
     })
   }
@@ -156,11 +160,69 @@ describe('Calendar sources', () => {
       expect(stopPropagation).toHaveBeenCalled()
     })
 
+    const optionsToggle = (host: HTMLElement, key: string) => row(host, key).querySelector<HTMLButtonElement>('[data-options-toggle]')!
+    const option = (host: HTMLElement, key: string, name: string) => row(host, key).querySelector<HTMLInputElement>(`[data-option="${name}"]`)!
+
+    it('should offer only the conflict choice for the personal calendar', () => {
+      state.calendars.set([makePersonalSource({ preferences: makePreferences({ notifyOnEvents: true }) })])
+      const { fixture, host } = render(CalendarSourcesPanelComponent)
+      optionsToggle(host, 'personal').click()
+      fixture.detectChanges()
+      expect(option(host, 'personal', 'notifyOnEvents')).toBeNull()
+
+      option(host, 'personal', 'includeInConflictCheck').click()
+      expect(state.setPreference).toHaveBeenCalledTimes(1)
+      expect(state.setPreference).toHaveBeenCalledWith('personal', { includeInConflictCheck: false })
+    })
+
+    it('should save the notification and conflict choices of a collaborative calendar', () => {
+      const key = 'cal:3'
+      const { fixture, host } = render(CalendarSourcesPanelComponent)
+      const toggle = optionsToggle(host, key)
+      expect(toggle.getAttribute('aria-expanded')).toBe('false')
+      toggle.click()
+      fixture.detectChanges()
+      expect(toggle.getAttribute('aria-expanded')).toBe('true')
+      expect(option(host, key, 'notifyOnEvents').checked).toBe(false)
+      expect(option(host, key, 'includeInConflictCheck').checked).toBe(true)
+
+      option(host, key, 'notifyOnEvents').click()
+      expect(state.setPreference).toHaveBeenLastCalledWith(key, { notifyOnEvents: true })
+      option(host, key, 'includeInConflictCheck').click()
+      expect(state.setPreference).toHaveBeenLastCalledWith(key, { includeInConflictCheck: false })
+    })
+
+    it('should unfold a single panel at a time and give the focus back on Escape', () => {
+      const { fixture, host } = render(CalendarSourcesPanelComponent)
+      colorToggle(host, 'cal:3').click()
+      fixture.detectChanges()
+      optionsToggle(host, 'cal:3').click()
+      fixture.detectChanges()
+      expect(host.querySelector('.calendar-palette')).toBeNull()
+      expect(host.querySelector('.calendar-options')).not.toBeNull()
+
+      const focus = vi.spyOn(optionsToggle(host, 'cal:3'), 'focus')
+      option(host, 'cal:3', 'notifyOnEvents').dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
+      fixture.detectChanges()
+      expect(host.querySelector('.calendar-options')).toBeNull()
+      expect(focus).toHaveBeenCalled()
+    })
+
+    it('should not offer notifications to a free/busy member', () => {
+      state.calendars.set([makeCollaborativeSource(4, { role: CALENDAR_ROLE.FREE_BUSY })])
+      const { fixture, host } = render(CalendarSourcesPanelComponent)
+      optionsToggle(host, 'cal:4').click()
+      fixture.detectChanges()
+      expect(option(host, 'cal:4', 'notifyOnEvents')).toBeNull()
+      expect(option(host, 'cal:4', 'includeInConflictCheck')).not.toBeNull()
+    })
+
     it('should lock a disabled calendar', () => {
       state.calendars.set([OLD])
       const { host } = render(CalendarSourcesPanelComponent)
       expect(checkbox(host, 'cal:9').disabled).toBe(true)
       expect(colorToggle(host, 'cal:9').disabled).toBe(true)
+      expect(optionsToggle(host, 'cal:9').disabled).toBe(true)
       expect(row(host, 'cal:9').textContent).toContain('calendar_disabled')
     })
 
@@ -187,6 +249,29 @@ describe('Calendar sources', () => {
       ])
       row(host, 'cal:4').querySelector<HTMLButtonElement>('.calendar-source__leave')!.click()
       expect(managed).toHaveBeenCalledWith(shared)
+    })
+
+    it.each([
+      [[USER_PERMISSION.CALENDAR, USER_PERMISSION.CALENDAR_ADMIN], true],
+      [[USER_PERMISSION.CALENDAR_ADMIN], false],
+      [[USER_PERMISSION.CALENDAR], false]
+    ])('should ask for both permissions to create a calendar (%s)', (permissions, offered) => {
+      granted = permissions
+      const { host } = render(CalendarSourcesPanelComponent)
+      expect(!!host.querySelector('.calendar-sources__create')).toBe(offered)
+    })
+
+    it('should let a manager open a disabled calendar, its checkbox locked', () => {
+      const disabled = makeCollaborativeSource(8, { name: 'Archive', role: 3, isManager: true, enabled: false, canCreate: false })
+      state.calendars.set([disabled])
+      const { fixture, host } = render(CalendarSourcesPanelComponent)
+      const managed = vi.fn()
+      fixture.componentInstance.manageCalendar.subscribe(managed)
+
+      expect(row(host, 'cal:8').textContent).toContain('calendar_disabled')
+      expect(checkbox(host, 'cal:8').disabled).toBe(true)
+      row(host, 'cal:8').querySelector<HTMLButtonElement>('.calendar-source__manage')!.click()
+      expect(managed).toHaveBeenCalledWith(disabled)
     })
 
     it('should offer the creation of a calendar to a calendar administrator', () => {
