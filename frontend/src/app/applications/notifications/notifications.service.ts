@@ -1,5 +1,6 @@
 import { HttpClient } from '@angular/common/http'
 import { inject, Injectable } from '@angular/core'
+import { NOTIFICATION_APP } from '@sync-in-server/backend/src/applications/notifications/constants/notifications'
 import { API_NOTIFICATIONS, NOTIFICATIONS_ROUTE } from '@sync-in-server/backend/src/applications/notifications/constants/routes'
 import type { NotificationFromUser } from '@sync-in-server/backend/src/applications/notifications/interfaces/notification-properties.interface'
 import { escapeUTF8 } from 'entities/escape'
@@ -38,7 +39,16 @@ export class NotificationsService {
       let layoutNotification: ToastRef | void
       if (checkLast && notifications.length) {
         const n = notifications[0]
-        layoutNotification = this.layout.sendNotification('warning', n.fromUser.fullName, this.toastMessage(n), null, { enableHtml: true })
+        const url = n.content.app === NOTIFICATION_APP.CALENDAR ? (n.content.url ?? undefined) : undefined
+        layoutNotification = this.layout.sendNotification(
+          'warning',
+          n.fromUser.fullName,
+          this.toastMessage(n),
+          null,
+          { enableHtml: true },
+          false,
+          url
+        )
       } else {
         const nbUnread = notifications.filter((n: NotificationModel) => !n.wasRead).length
         if (nbUnread) {

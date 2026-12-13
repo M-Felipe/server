@@ -65,8 +65,8 @@ export class Electron {
     }
   }
 
-  sendMessage(title: string, body: string) {
-    this.send(EVENT.APPLICATIONS.MSG, { title: title, body: body })
+  sendMessage(title: string, body: string, url?: string) {
+    this.send(EVENT.APPLICATIONS.MSG, { title: title, body: body, url: url })
   }
 
   invoke(channel: string, ...args: any[]): Promise<any> {

@@ -236,7 +236,8 @@ export class LayoutService {
     message: string,
     e?: HttpErrorResponse,
     options: ToastOptions = {},
-    forceLocal = false
+    forceLocal = false,
+    url?: string
   ): ToastRef | void {
     const useSystemNotifications = !forceLocal && this.usesSystemNotifications()
     if (type === 'error' && e) {
@@ -246,7 +247,7 @@ export class LayoutService {
           : this.translateString(e.error.message)
         : this.translateString(e.message || 'Unknown error !')
       if (useSystemNotifications) {
-        this.electron.sendMessage(this.translateString(title), `${this.translateString(message)} - ${errorMessage}`)
+        this.electron.sendMessage(this.translateString(title), `${this.translateString(message)} - ${errorMessage}`, url)
         return
       }
       return this.toast.show(
@@ -260,7 +261,7 @@ export class LayoutService {
       )
     }
     if (useSystemNotifications) {
-      this.electron.sendMessage(this.translateString(title), this.translateString(message))
+      this.electron.sendMessage(this.translateString(title), this.translateString(message), url)
     } else {
       return this.toast.show(type, this.translateString(title), this.translateString(message), options)
     }
