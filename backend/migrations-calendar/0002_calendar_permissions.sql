@@ -1,0 +1,3 @@
+-- Data backfill: the calendar was gated by `personal_space` until now, keep that access with `calendar_access`.
+UPDATE `users` SET `permissions` = IF(COALESCE(`permissions`, '') = '', 'calendar_access', CONCAT(`permissions`, ',calendar_access')) WHERE FIND_IN_SET('personal_space', COALESCE(`permissions`, '')) > 0 AND FIND_IN_SET('calendar_access', COALESCE(`permissions`, '')) = 0;--> statement-breakpoint
+UPDATE `groups` SET `permissions` = IF(COALESCE(`permissions`, '') = '', 'calendar_access', CONCAT(`permissions`, ',calendar_access')), `modifiedAt` = `modifiedAt` WHERE FIND_IN_SET('personal_space', COALESCE(`permissions`, '')) > 0 AND FIND_IN_SET('calendar_access', COALESCE(`permissions`, '')) = 0;

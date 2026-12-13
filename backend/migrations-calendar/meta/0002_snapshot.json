@@ -1,0 +1,239 @@
+{
+  "id": "5187b11a-2218-437a-b100-4b1d0c547fb2",
+  "prevId": "9981693f-4121-452f-b20e-23de4fbe4e2e",
+  "version": "5",
+  "dialect": "mysql",
+  "tables": {
+    "calendar_events": {
+      "name": "calendar_events",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "bigint unsigned",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": true
+        },
+        "ownerId": {
+          "name": "ownerId",
+          "type": "bigint unsigned",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "spaceId": {
+          "name": "spaceId",
+          "type": "bigint unsigned",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "createdByUserId": {
+          "name": "createdByUserId",
+          "type": "bigint unsigned",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "updatedByUserId": {
+          "name": "updatedByUserId",
+          "type": "bigint unsigned",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "title": {
+          "name": "title",
+          "type": "varchar(255) CHARACTER SET utf8mb4 COLLATE utf8mb4_uca1400_as_ci",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "description": {
+          "name": "description",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "startAt": {
+          "name": "startAt",
+          "type": "datetime",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "endAt": {
+          "name": "endAt",
+          "type": "datetime",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "allDay": {
+          "name": "allDay",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false,
+          "default": false
+        },
+        "busyStatus": {
+          "name": "busyStatus",
+          "type": "varchar(16)",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false,
+          "default": "'busy'"
+        },
+        "location": {
+          "name": "location",
+          "type": "varchar(255) CHARACTER SET utf8mb4 COLLATE utf8mb4_uca1400_as_ci",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "meetingUrl": {
+          "name": "meetingUrl",
+          "type": "varchar(2084)",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "createdAt": {
+          "name": "createdAt",
+          "type": "datetime",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false,
+          "default": "CURRENT_TIMESTAMP"
+        },
+        "modifiedAt": {
+          "name": "modifiedAt",
+          "type": "datetime",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false,
+          "default": "CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP"
+        }
+      },
+      "indexes": {
+        "owner_range": {
+          "name": "owner_range",
+          "columns": [
+            "ownerId",
+            "startAt",
+            "endAt"
+          ],
+          "isUnique": false
+        },
+        "space_range": {
+          "name": "space_range",
+          "columns": [
+            "spaceId",
+            "startAt",
+            "endAt"
+          ],
+          "isUnique": false
+        },
+        "created_by": {
+          "name": "created_by",
+          "columns": [
+            "createdByUserId"
+          ],
+          "isUnique": false
+        },
+        "updated_by": {
+          "name": "updated_by",
+          "columns": [
+            "updatedByUserId"
+          ],
+          "isUnique": false
+        }
+      },
+      "foreignKeys": {
+        "calendar_events_ownerId_users_id_fk": {
+          "name": "calendar_events_ownerId_users_id_fk",
+          "tableFrom": "calendar_events",
+          "columnsFrom": [
+            "ownerId"
+          ],
+          "tableTo": "users",
+          "columnsTo": [
+            "id"
+          ],
+          "onUpdate": "no action",
+          "onDelete": "cascade"
+        },
+        "calendar_events_spaceId_spaces_id_fk": {
+          "name": "calendar_events_spaceId_spaces_id_fk",
+          "tableFrom": "calendar_events",
+          "columnsFrom": [
+            "spaceId"
+          ],
+          "tableTo": "spaces",
+          "columnsTo": [
+            "id"
+          ],
+          "onUpdate": "no action",
+          "onDelete": "cascade"
+        },
+        "calendar_events_createdByUserId_users_id_fk": {
+          "name": "calendar_events_createdByUserId_users_id_fk",
+          "tableFrom": "calendar_events",
+          "columnsFrom": [
+            "createdByUserId"
+          ],
+          "tableTo": "users",
+          "columnsTo": [
+            "id"
+          ],
+          "onUpdate": "no action",
+          "onDelete": "set null"
+        },
+        "calendar_events_updatedByUserId_users_id_fk": {
+          "name": "calendar_events_updatedByUserId_users_id_fk",
+          "tableFrom": "calendar_events",
+          "columnsFrom": [
+            "updatedByUserId"
+          ],
+          "tableTo": "users",
+          "columnsTo": [
+            "id"
+          ],
+          "onUpdate": "no action",
+          "onDelete": "set null"
+        }
+      },
+      "compositePrimaryKeys": {
+        "calendar_events_id": {
+          "name": "calendar_events_id",
+          "columns": [
+            "id"
+          ]
+        }
+      },
+      "uniqueConstraints": {},
+      "checkConstraint": {
+        "calendar_events_scope_check": {
+          "name": "calendar_events_scope_check",
+          "value": "(`calendar_events`.`ownerId` IS NOT NULL AND `calendar_events`.`spaceId` IS NULL) OR (`calendar_events`.`ownerId` IS NULL AND `calendar_events`.`spaceId` IS NOT NULL)"
+        },
+        "calendar_events_range_check": {
+          "name": "calendar_events_range_check",
+          "value": "`calendar_events`.`endAt` > `calendar_events`.`startAt`"
+        }
+      }
+    }
+  },
+  "views": {},
+  "_meta": {
+    "columns": {},
+    "schemas": {},
+    "tables": {}
+  },
+  "internal": {
+    "tables": {},
+    "indexes": {}
+  }
+}

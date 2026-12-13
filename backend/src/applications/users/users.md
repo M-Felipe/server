@@ -105,7 +105,7 @@ effective list, with the following role-specific behavior:
 
 - administrators satisfy every application permission;
 - regular users receive their direct and inherited permissions;
-- guests always receive `SPACES`, `SHARES`, and `WEBDAV`, but never `PERSONAL_SPACE`;
+- guests always receive `SPACES`, `SHARES`, and `WEBDAV`, but never `PERSONAL_SPACE` or any calendar permission;
 - link pseudo-users do not use normal application permissions and are restricted to their linked context.
 
 The available `USER_PERMISSION` values are:
@@ -122,6 +122,9 @@ The available `USER_PERMISSION` values are:
 | `DESKTOP_APP`           | `desktop_app_access`    | Register, authenticate, and administer desktop clients.     |
 | `DESKTOP_APP_SYNC`      | `desktop_app_sync`      | Configure and execute synchronization paths and operations. |
 | `WEBDAV`                | `webdav_access`         | Access files through WebDAV.                                |
+| `CALENDAR`              | `calendar_access`       | Use the calendar.                                           |
+| `CALENDAR_ADMIN`        | `calendar_admin`        | Reserved for calendar administration (not enforced yet).    |
+| `CALENDAR_EDIT_ALL`     | `calendar_edit_all`     | Reserved for editing others' events (not enforced yet).     |
 
 Permissions do not imply one another. When `@UserHavePermission()` receives an array, the guard accepts any listed permission; it does not require all
 of them. Endpoint guards and storage-context checks can also impose a role, membership, or repository permission in addition to the application

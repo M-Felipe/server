@@ -23,7 +23,7 @@ import { CalendarManager } from './services/calendar-manager.service.js'
 
 @Controller(CALENDAR_ROUTE.BASE)
 @UserHaveRole(USER_ROLE.GUEST)
-@UserHavePermission(USER_PERMISSION.PERSONAL_SPACE)
+@UserHavePermission(USER_PERMISSION.CALENDAR)
 @UseGuards(UserRolesGuard, UserPermissionsGuard)
 export class CalendarController {
   constructor(private readonly calendarManager: CalendarManager) {}

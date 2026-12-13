@@ -85,7 +85,7 @@ jobs:
           npm -w backend run db:migrate
           npm -w backend run db:migrate:calendar
           node dist/server/infrastructure/database/scripts/create-user.js \
-            --login sync-in --password password --permissions personal_space,webdav_access
+            --login sync-in --password password --permissions personal_space,webdav_access,calendar_access
 
       - name: Run backend e2e tests
         run: npm -w backend run test:e2e

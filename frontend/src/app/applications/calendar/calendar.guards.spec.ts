@@ -31,8 +31,8 @@ describe('calendarPermissionGuard', () => {
     store = TestBed.inject(StoreService)
   })
 
-  it('should allow a user with the personal space permission', () => {
-    store.user.set(makeUser({ applications: [USER_PERMISSION.PERSONAL_SPACE] }))
+  it('should allow a user with the calendar access permission', () => {
+    store.user.set(makeUser({ applications: [USER_PERMISSION.CALENDAR] }))
     expect(run()).toBe(true)
   })
 
@@ -41,20 +41,20 @@ describe('calendarPermissionGuard', () => {
     expect(run()).toBe(true)
   })
 
-  it('should redirect to home a user without the personal space permission', () => {
-    store.user.set(makeUser({ applications: [USER_PERMISSION.SPACES, USER_PERMISSION.WEBDAV] }))
+  it('should redirect to home a user with the personal space permission but without calendar access', () => {
+    store.user.set(makeUser({ applications: [USER_PERMISSION.PERSONAL_SPACE, USER_PERMISSION.WEBDAV] }))
     const result = run()
     expect(result).toBeInstanceOf(UrlTree)
     expect(result.toString()).toBe('/home')
   })
 
   it('should redirect to home a guest, even with the permission', () => {
-    store.user.set(makeUser({ isGuest: true, isUser: false, applications: [USER_PERMISSION.PERSONAL_SPACE] }))
+    store.user.set(makeUser({ isGuest: true, isUser: false, applications: [USER_PERMISSION.CALENDAR] }))
     expect(run().toString()).toBe('/home')
   })
 
   it('should redirect to home a share link user, even with the permission', () => {
-    store.user.set(makeUser({ isLink: true, isUser: false, applications: [USER_PERMISSION.PERSONAL_SPACE] }))
+    store.user.set(makeUser({ isLink: true, isUser: false, applications: [USER_PERMISSION.CALENDAR] }))
     expect(run().toString()).toBe('/home')
   })
 

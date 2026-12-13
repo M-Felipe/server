@@ -22,7 +22,7 @@ export const CALENDAR_TITLE = 'Calendar'
 export const CALENDAR_ICON: LucideIcon = LucideCalendar
 
 export const CALENDAR_MENU: AppMenu = {
-  id: USER_PERMISSION.PERSONAL_SPACE,
+  id: USER_PERMISSION.CALENDAR,
   title: CALENDAR_TITLE,
   icon: CALENDAR_ICON,
   link: CALENDAR_PATH.BASE,
@@ -33,7 +33,7 @@ export const CALENDAR_MENU: AppMenu = {
   ],
   submenus: [
     {
-      id: USER_PERMISSION.PERSONAL_SPACE,
+      id: USER_PERMISSION.CALENDAR,
       title: 'calendar_personal',
       icon: CALENDAR_ICON,
       link: CALENDAR_PATH.BASE,

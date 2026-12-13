@@ -2,6 +2,8 @@ import { HttpStatus, RequestMethod } from '@nestjs/common'
 import { HTTP_CODE_METADATA, METHOD_METADATA, PATH_METADATA } from '@nestjs/common/constants.js'
 import { Test, TestingModule } from '@nestjs/testing'
 import type { Mocked } from 'vitest'
+import { USER_PERMISSION } from '../users/constants/user.js'
+import { UserHavePermission } from '../users/decorators/permissions.decorator.js'
 import type { UserModel } from '../users/models/user.model.js'
 import { CalendarController } from './calendar.controller.js'
 import { CALENDAR_ROUTE } from './constants/routes.js'
@@ -115,6 +117,10 @@ describe(CalendarController.name, () => {
 
   it('delete responds with 204 No Content', () => {
     expect(Reflect.getMetadata(HTTP_CODE_METADATA, CalendarController.prototype.delete)).toBe(HttpStatus.NO_CONTENT)
+  })
+
+  it('requires the calendar_access permission', () => {
+    expect(Reflect.getMetadata(UserHavePermission.KEY, CalendarController)).toBe(USER_PERMISSION.CALENDAR)
   })
 
   it('is mounted on the calendar base route', () => {

@@ -29,7 +29,10 @@ export enum USER_PERMISSION {
   PERSONAL_GROUPS_ADMIN = 'personal_groups_admin',
   DESKTOP_APP = 'desktop_app_access',
   DESKTOP_APP_SYNC = 'desktop_app_sync',
-  WEBDAV = 'webdav_access'
+  WEBDAV = 'webdav_access',
+  CALENDAR = 'calendar_access',
+  CALENDAR_ADMIN = 'calendar_admin',
+  CALENDAR_EDIT_ALL = 'calendar_edit_all'
 }
 
 export enum GUEST_PERMISSION {

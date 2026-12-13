@@ -5,6 +5,7 @@ import { AuthManager } from '../../authentication/auth.service.js'
 import type { TokenResponseDto } from '../../authentication/dto/token-response.dto.js'
 import { dbCheckConnection } from '../../infrastructure/database/utils.js'
 import { USER_PERMISSION, USER_PERMS_SEP, USER_ROLE } from '../users/constants/user.js'
+import type { CreateOrUpdateGroupDto } from '../users/dto/create-or-update-group.dto.js'
 import type { CreateUserDto } from '../users/dto/create-or-update-user.dto.js'
 import type { DeleteUserDto } from '../users/dto/delete-user.dto.js'
 import { UserModel } from '../users/models/user.model.js'
@@ -50,11 +51,9 @@ describe('Calendar (e2e)', () => {
     userTest = new UserModel(existing)
     tokens = await authManager.getTokens(userTest)
 
+    // No application permission at all: every administrator request below relies on the role bypass.
     const { applications: _applications, ...adminBase } = generateUserTest(false)
-    adminTest = await adminUsersManager.createUserOrGuest(
-      { ...adminBase, permissions: Object.values(USER_PERMISSION).join(USER_PERMS_SEP) } as CreateUserDto,
-      USER_ROLE.ADMINISTRATOR
-    )
+    adminTest = await adminUsersManager.createUserOrGuest({ ...adminBase, permissions: '' } as CreateUserDto, USER_ROLE.ADMINISTRATOR)
     adminTokens = await authManager.getTokens(adminTest)
   })
 
@@ -382,9 +381,44 @@ describe('Calendar (e2e)', () => {
     expect((await app.inject({ method: 'GET', url: CALENDARS_URL })).statusCode).toEqual(401)
   })
 
-  it('returns 403 for a user without the personal_space permission', async () => {
-    const noPersonalSpace = await createTestUser(USER_PERMISSION.WEBDAV)
-    const { access } = await authManager.getTokens(noPersonalSpace)
+  it('returns 200 for a user who only has the calendar_access permission', async () => {
+    const calendarOnly = await createTestUser(USER_PERMISSION.CALENDAR)
+    const { access } = await authManager.getTokens(calendarOnly)
+
+    expect((await getCalendars(access)).statusCode).toEqual(200)
+  })
+
+  it('returns 200 for an administrator without any application permission', async () => {
+    expect(adminTest.applications).not.toContain(USER_PERMISSION.CALENDAR)
+    expect((await getCalendars(adminTokens.access)).statusCode).toEqual(200)
+  })
+
+  it('returns 200 for a user who inherits calendar_access from a group', async () => {
+    const member = await createTestUser('')
+    const group = await adminUsersManager.createGroup({
+      name: `${titlePrefix}-group`,
+      permissions: USER_PERMISSION.CALENDAR
+    } as CreateOrUpdateGroupDto)
+    try {
+      await adminUsersManager.addUsersToGroup(group.id, [member.id])
+      const { access } = await authManager.getTokens(new UserModel((await usersQueries.from(member.id))!))
+      expect((await getCalendars(access)).statusCode).toEqual(200)
+    } finally {
+      await adminUsersManager.deleteGroup(group.id)
+    }
+  })
+
+  it('returns 403 for a guest, even with calendar_access stored on the account', async () => {
+    const guest = await createTestUser(USER_PERMISSION.CALENDAR, USER_ROLE.GUEST)
+    const { access } = await authManager.getTokens(guest)
+
+    expect((await getCalendars(access)).statusCode).toEqual(403)
+  })
+
+  it('returns 403 for a user without the calendar_access permission', async () => {
+    // `personal_space` alone no longer opens the calendar.
+    const noCalendar = await createTestUser([USER_PERMISSION.PERSONAL_SPACE, USER_PERMISSION.WEBDAV].join(USER_PERMS_SEP))
+    const { access } = await authManager.getTokens(noCalendar)
 
     expect((await getCalendars(access)).statusCode).toEqual(403)
     expect((await getEvents(access, '2026-03-01T00:00:00.000Z', '2026-03-31T00:00:00.000Z')).statusCode).toEqual(403)
@@ -398,7 +432,7 @@ describe('Calendar (e2e)', () => {
   })
 
   it('deletes the personal events of a user when the user is deleted (cascade)', async () => {
-    const owner = await createTestUser(USER_PERMISSION.PERSONAL_SPACE)
+    const owner = await createTestUser(USER_PERMISSION.CALENDAR)
     const { access } = await authManager.getTokens(owner)
     const res = await createEvent({ title: `${titlePrefix}-cascade`, startAt: '2026-11-01T09:00:00.000Z', endAt: '2026-11-01T10:00:00.000Z' }, access)
     expect(res.statusCode).toEqual(201)
@@ -433,7 +467,7 @@ describe('Calendar (e2e)', () => {
     const countEvents = async () => (await getEvents(access, at('00:00'), '2026-04-21T00:00:00.000Z')).json().length
 
     beforeAll(async () => {
-      owner = await createTestUser(USER_PERMISSION.PERSONAL_SPACE)
+      owner = await createTestUser(USER_PERMISSION.CALENDAR)
       access = (await authManager.getTokens(owner)).access
     })
 
@@ -530,12 +564,12 @@ describe('Calendar (e2e)', () => {
       expect((await createEvent(slot('13:00', '14:00', { busyStatus: 'tentative' }), access)).statusCode).toEqual(400)
     })
 
-    it('rejects the conflicts query without authentication or personal_space permission', async () => {
+    it('rejects the conflicts query without authentication or calendar_access permission', async () => {
       const body = { startAt: at('09:00'), endAt: at('10:00') }
       expect((await app.inject({ method: 'POST', url: CONFLICTS_URL, body })).statusCode).toEqual(401)
-      const noPersonalSpace = await createTestUser(USER_PERMISSION.WEBDAV)
-      const tokensWithoutSpace = await authManager.getTokens(noPersonalSpace)
-      expect((await checkConflicts(body, tokensWithoutSpace.access)).statusCode).toEqual(403)
+      const noCalendar = await createTestUser(USER_PERMISSION.PERSONAL_SPACE)
+      const tokensWithoutCalendar = await authManager.getTokens(noCalendar)
+      expect((await checkConflicts(body, tokensWithoutCalendar.access)).statusCode).toEqual(403)
     })
 
     it('creates an all-day event as free by default, then warns once it is switched to busy', async () => {
@@ -569,9 +603,9 @@ describe('Calendar (e2e)', () => {
     return app.inject({ method: 'GET', url: EVENTS_URL, headers: authHeader(token), query: { from, to } })
   }
 
-  async function createTestUser(permissions: string): Promise<UserModel> {
+  async function createTestUser(permissions: string, role: USER_ROLE = USER_ROLE.USER): Promise<UserModel> {
     const { applications: _applications, ...base } = generateUserTest(false)
-    const user = await adminUsersManager.createUserOrGuest({ ...base, permissions } as CreateUserDto, USER_ROLE.USER)
+    const user = await adminUsersManager.createUserOrGuest({ ...base, permissions } as CreateUserDto, role)
     createdUsers.push(user)
     return user
   }

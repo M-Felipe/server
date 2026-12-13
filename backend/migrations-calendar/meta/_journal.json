@@ -15,6 +15,13 @@
       "when": 1797098438722,
       "tag": "0001_calendar_events_busy_status",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "5",
+      "when": 1797122495339,
+      "tag": "0002_calendar_permissions",
+      "breakpoints": true
     }
   ]
 }
