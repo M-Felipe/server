@@ -1,11 +1,13 @@
 import { afterRenderEffect, Component, computed, DestroyRef, ElementRef, inject, input, output, signal, untracked, viewChild } from '@angular/core'
 import { toSignal } from '@angular/core/rxjs-interop'
+import { LucideDynamicIcon, LucideLock } from '@lucide/angular'
 import { L10N_LOCALE, L10nLocale, L10nTranslateDirective, L10nTranslatePipe, L10nTranslationService } from 'angular-l10n'
 import { map } from 'rxjs'
 import { CALENDAR_DAYS_PER_WEEK, CALENDAR_HOURS_PER_DAY, CALENDAR_MINUTES_PER_DAY } from '../calendar.constants'
-import type { CalendarDayKey, CalendarSlotSelection } from '../interfaces/calendar.interface'
+import type { CalendarDayKey, CalendarSlotSelection, CalendarSource } from '../interfaces/calendar.interface'
 import type { CalendarEventModel } from '../models/calendar-event.model'
 import { hourToTimeKey } from '../utils/calendar-date.utils'
+import { injectEventAppearance } from '../utils/calendar-source.utils'
 import {
   buildWeekColumns,
   buildWeekHourSlots,
@@ -27,19 +29,22 @@ interface FocusedWeekSlot {
 
 @Component({
   selector: 'app-calendar-week-view',
-  imports: [L10nTranslateDirective, L10nTranslatePipe],
+  imports: [L10nTranslateDirective, L10nTranslatePipe, LucideDynamicIcon],
   templateUrl: './calendar-week-view.component.html'
 })
 export class CalendarWeekViewComponent {
   readonly anchorDate = input.required<Date>()
   readonly events = input.required<readonly CalendarEventModel[]>()
   readonly canCreate = input(false)
+  readonly sources = input<readonly CalendarSource[]>([])
 
   readonly slotClick = output<CalendarSlotSelection>()
   readonly eventClick = output<CalendarEventModel>()
   readonly moreClick = output<CalendarDayKey>()
 
   protected readonly locale = inject<L10nLocale>(L10N_LOCALE)
+  protected readonly icons = { LucideLock }
+  protected readonly appearance = injectEventAppearance(() => this.sources())
   private readonly hostRef = inject<ElementRef<HTMLElement>>(ElementRef)
   private readonly destroyRef = inject(DestroyRef)
   private readonly translation = inject(L10nTranslationService)

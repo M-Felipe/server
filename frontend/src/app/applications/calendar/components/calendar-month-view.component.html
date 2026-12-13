@@ -36,6 +36,7 @@
 
             <div class="calendar-cell__events">
               @for (display of item.visibleEvents; track display.event.id) {
+                @let look = appearance()(display.event);
                 <button
                   type="button"
                   class="calendar-chip"
@@ -45,7 +46,10 @@
                   [class.calendar-chip--continues-before]="display.continuesBefore"
                   [class.calendar-chip--continues-after]="display.continuesAfter"
                   [class.calendar-chip--readonly]="!display.event.canEdit"
-                  [attr.title]="display.event.title"
+                  [class.calendar-chip--masked]="display.event.masked"
+                  [style.--cal-event-color]="look.color"
+                  [attr.title]="look.sourceName ? look.title + ' · ' + look.sourceName : look.title"
+                  [attr.aria-disabled]="display.event.masked ? 'true' : null"
                   (click)="onChipClick($event, display.event)"
                 >
                   @if (display.continuesBefore) {
@@ -56,7 +60,13 @@
                   @if (display.chipTimeLabel && !display.continuesBefore) {
                     <span class="calendar-chip__time">{{ display.chipTimeLabel }}</span>
                   }
-                  <span class="calendar-chip__title">{{ display.event.title }}</span>
+                  @if (display.event.masked) {
+                    <svg [lucideIcon]="icons.LucideLock" class="calendar-lock" aria-hidden="true"></svg>
+                  }
+                  <span class="calendar-chip__title">{{ look.title }}</span>
+                  @if (look.sourceName) {
+                    <span class="visually-hidden">, {{ look.sourceName }}</span>
+                  }
                   @if (display.continuesAfter) {
                     <span class="calendar-chip__arrow calendar-chip__arrow--end" aria-hidden="true">›</span>
                   }

@@ -38,13 +38,16 @@
               [attr.aria-label]="
                 col.allDayEvents.length
                   ? ((col.allDayEvents.length === 1 ? 'calendar_one_event_aria' : 'calendar_events_aria')
-                    | translate: locale.language : { count: col.allDayEvents.length, date: col.ariaLabel + ' – ' + ('calendar_all_day' | translate: locale.language) })
+                    | translate
+                      : locale.language
+                      : { count: col.allDayEvents.length, date: col.ariaLabel + ' – ' + ('calendar_all_day' | translate: locale.language) })
                   : col.ariaLabel + ' – ' + ('calendar_all_day' | translate: locale.language)
               "
               (click)="onAllDayCellClick(col.cell.dayKey)"
               (keydown)="onAllDayCellKeydown($event, dayIndex, col)"
             >
               @for (display of col.visibleAllDayEvents; track display.event.id) {
+                @let look = appearance()(display.event);
                 <button
                   type="button"
                   class="calendar-chip calendar-chip--all-day"
@@ -52,13 +55,22 @@
                   [class.calendar-chip--continues-before]="display.continuesBefore"
                   [class.calendar-chip--continues-after]="display.continuesAfter"
                   [class.calendar-chip--readonly]="!display.event.canEdit"
-                  [attr.title]="display.event.title"
+                  [class.calendar-chip--masked]="display.event.masked"
+                  [style.--cal-event-color]="look.color"
+                  [attr.title]="look.sourceName ? look.title + ' · ' + look.sourceName : look.title"
+                  [attr.aria-disabled]="display.event.masked ? 'true' : null"
                   (click)="onEventClick($event, display.event)"
                 >
                   @if (display.continuesBefore) {
                     <span class="calendar-chip__arrow" aria-hidden="true">‹</span>
                   }
-                  <span class="calendar-chip__title">{{ display.event.title }}</span>
+                  @if (display.event.masked) {
+                    <svg [lucideIcon]="icons.LucideLock" class="calendar-lock" aria-hidden="true"></svg>
+                  }
+                  <span class="calendar-chip__title">{{ look.title }}</span>
+                  @if (look.sourceName) {
+                    <span class="visually-hidden">, {{ look.sourceName }}</span>
+                  }
                   @if (display.continuesAfter) {
                     <span class="calendar-chip__arrow calendar-chip__arrow--end" aria-hidden="true">›</span>
                   }
@@ -118,10 +130,15 @@
               }
 
               @for (item of col.timedEvents; track item.event.id) {
+                @let look = appearance()(item.event);
+                @let name = look.sourceName ? look.title + ' · ' + look.sourceName : look.title;
                 <button
                   type="button"
                   class="calendar-week-event"
                   [class.calendar-week-event--readonly]="!item.event.canEdit"
+                  [class.calendar-week-event--masked]="item.event.masked"
+                  [style.--cal-event-color]="look.color"
+                  [attr.aria-disabled]="item.event.masked ? 'true' : null"
                   [class.calendar-week-event--continues-before]="item.continuesBefore"
                   [class.calendar-week-event--continues-after]="item.continuesAfter"
                   [class.calendar-week-event--compact]="item.heightPercent < 3.5"
@@ -130,11 +147,16 @@
                   [style.left.%]="item.leftPercent"
                   [style.width.%]="item.widthPercent"
                   [attr.data-event-id]="item.event.id"
-                  [attr.title]="item.timeLabel ? item.event.title + ' (' + item.timeLabel + ')' : item.event.title"
-                  [attr.aria-label]="item.timeLabel ? item.event.title + ', ' + item.timeLabel : item.event.title"
+                  [attr.title]="item.timeLabel ? name + ' (' + item.timeLabel + ')' : name"
+                  [attr.aria-label]="item.timeLabel ? name + ', ' + item.timeLabel : name"
                   (click)="onEventClick($event, item.event)"
                 >
-                  <span class="calendar-week-event__title">{{ item.event.title }}</span>
+                  <span class="calendar-week-event__title">
+                    @if (item.event.masked) {
+                      <svg [lucideIcon]="icons.LucideLock" class="calendar-lock" aria-hidden="true"></svg>
+                    }
+                    {{ look.title }}
+                  </span>
                   @if (item.timeLabel) {
                     <span class="calendar-week-event__time">{{ item.timeLabel }}</span>
                   }

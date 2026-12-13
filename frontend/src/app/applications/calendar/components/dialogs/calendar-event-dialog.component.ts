@@ -1,5 +1,5 @@
 import { HttpErrorResponse } from '@angular/common/http'
-import { Component, DestroyRef, inject, Input, OnInit, signal } from '@angular/core'
+import { Component, computed, DestroyRef, inject, Input, OnInit, signal } from '@angular/core'
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop'
 import { AbstractControl, FormControl, FormGroup, ReactiveFormsModule, Validators } from '@angular/forms'
 import { LucideCalendarPlus, LucideCalendarCog, LucideDynamicIcon } from '@lucide/angular'
@@ -10,13 +10,21 @@ import { BsModalRef } from 'ngx-bootstrap/modal'
 import { catchError, Observable, of } from 'rxjs'
 import { AutofocusDirective } from '../../../../common/directives/auto-focus.directive'
 import { LayoutService } from '../../../../layout/layout.service'
-import { CALENDAR_BUSY_STATUS, CALENDAR_CONFLICT_WARNING, CALENDAR_LIMITS, CALENDAR_MAX_SHOWN_CONFLICTS } from '../../calendar.constants'
+import {
+  CALENDAR_BUSY_STATUS,
+  CALENDAR_CONFLICT_BLOCKED,
+  CALENDAR_CONFLICT_POLICY,
+  CALENDAR_CONFLICT_WARNING,
+  CALENDAR_LIMITS,
+  CALENDAR_MAX_SHOWN_CONFLICTS
+} from '../../calendar.constants'
 import type {
   CalendarBusyStatus,
   CalendarConflict,
   CalendarConflictResponse,
   CalendarDayKey,
-  ConflictCheckPayload
+  ConflictCheckPayload,
+  ConflictCheckResponse
 } from '../../interfaces/calendar.interface'
 import { CalendarEventModel } from '../../models/calendar-event.model'
 import { CalendarService } from '../../services/calendar.service'
@@ -29,6 +37,7 @@ import {
   calendarRangeValidator,
   calendarTitleValidator
 } from '../../utils/calendar-validators.utils'
+import { getCreatableSources, getDefaultSource, getSourceColor } from '../../utils/calendar-source.utils'
 import { CalendarEventDeleteDialogComponent } from './calendar-event-delete-dialog.component'
 import {
   allDayEndBeforeMidnight,
@@ -48,6 +57,7 @@ import {
 const TIME_PATTERN = /^([01]\d|2[0-3]):([0-5]\d)$/
 
 type EventForm = FormGroup<{
+  calendarId: FormControl<number | null>
   title: FormControl<string>
   allDay: FormControl<boolean>
   busyStatus: FormControl<CalendarBusyStatus>
@@ -60,8 +70,18 @@ type EventForm = FormGroup<{
   description: FormControl<string>
 }>
 
+// How a calendar is named and marked in the dialog
+interface CalendarTag {
+  // null for the personal calendar: the template translates its name
+  name: string | null
+  color: string
+  // Its conflicts cannot be overridden
+  blocking: boolean
+}
+
 interface ConflictItem {
   id: number
+  calendar: CalendarTag
   title: string
   allDay: boolean
   period: string
@@ -93,11 +113,18 @@ export class CalendarEventDialogComponent implements OnInit {
     showWeekNumbers: false
   }
   protected readonly submitting = signal(false)
+  // Calendars offered to a new event
+  protected readonly creatableSources = computed(() => getCreatableSources(this.state.calendars()))
+  protected readonly sourceColor = getSourceColor
   // At least one field differs from the initial snapshot (edit mode)
   protected readonly hasChanges = signal(false)
   // Overlapping events to acknowledge: while some are listed, the next submit overrides them
   protected readonly conflicts = signal<ConflictItem[]>([])
   protected readonly hiddenConflicts = signal(0)
+  // The slot is refused by a `block` calendar: the listed conflicts cannot be overridden
+  protected readonly blocked = signal(false)
+  // Names of the calendars refusing it, empty when they cannot be told
+  protected readonly blockedBy = signal('')
   protected form: EventForm
   // Form value the listed conflicts belong to
   private conflictValue: CalendarEventFormValue | null = null
@@ -111,9 +138,11 @@ export class CalendarEventDialogComponent implements OnInit {
   private readonly destroyRef = inject(DestroyRef)
 
   ngOnInit() {
-    this.initial = buildInitialFormValue(this.event, this.day, new Date(), this.time, this.allDay)
+    const calendarId = getDefaultSource(this.state.calendars())?.calendarId ?? null
+    this.initial = buildInitialFormValue(this.event, this.day, new Date(), this.time, this.allDay, calendarId)
     this.form = new FormGroup(
       {
+        calendarId: new FormControl<number | null>(this.initial.calendarId),
         title: new FormControl<string>(this.initial.title, calendarTitleValidator),
         allDay: new FormControl<boolean>(this.initial.allDay),
         busyStatus: new FormControl<CalendarBusyStatus>(this.initial.busyStatus),
@@ -155,7 +184,20 @@ export class CalendarEventDialogComponent implements OnInit {
   }
 
   canSubmit(): boolean {
-    return !this.submitting() && this.form.valid && (!this.isEdit || this.hasChanges())
+    return !this.submitting() && !this.blocked() && this.form.valid && (this.isEdit ? this.hasChanges() : this.hasTargetCalendar())
+  }
+
+  protected describeCalendar(calendarId: number | null, fallback: { calendarName: string; calendarColor: string }): CalendarTag {
+    const source = this.state.calendars().find((s) => s.calendarId === calendarId)
+    return {
+      name: calendarId === null ? null : (source?.name ?? fallback.calendarName),
+      color: source ? getSourceColor(source) : fallback.calendarColor,
+      blocking: source?.conflictPolicy === CALENDAR_CONFLICT_POLICY.BLOCK
+    }
+  }
+
+  protected get selectedSource() {
+    return this.creatableSources().find((source) => source.calendarId === this.form.controls.calendarId.value)
   }
 
   onBusyChange(event: Event) {
@@ -193,16 +235,16 @@ export class CalendarEventDialogComponent implements OnInit {
       .getConflicts(payload)
       .pipe(
         // The check is only a preview: the server checks the write again and answers 409
-        catchError(() => of<CalendarConflictResponse>({ conflicts: [] })),
+        catchError(() => of<ConflictCheckResponse>({ blocking: false, conflicts: [] })),
         // Closing the dialog cancels the save
         takeUntilDestroyed(this.destroyRef)
       )
-      .subscribe(({ conflicts }) => {
+      .subscribe(({ blocking, conflicts }) => {
         this.submitting.set(false)
         // The answer is about a slot the user has left meanwhile: the next submit checks the new one
         if (isSlotChanged(value, this.form.getRawValue() as CalendarEventFormValue)) return
-        if (conflicts.length) {
-          this.showConflicts(value, conflicts)
+        if (blocking || conflicts.length) {
+          this.showConflicts(value, conflicts, blocking)
         } else {
           this.save(value, false)
         }
@@ -237,8 +279,11 @@ export class CalendarEventDialogComponent implements OnInit {
           return
         }
         const conflict = e?.status === 409 ? (e.error as CalendarConflictResponse | null) : null
-        if (conflict?.code === CALENDAR_CONFLICT_WARNING && conflict.conflicts?.length) {
-          if (!isSlotChanged(value, this.form.getRawValue() as CalendarEventFormValue)) this.showConflicts(value, conflict.conflicts)
+        const blocking = conflict?.code === CALENDAR_CONFLICT_BLOCKED
+        if (blocking || (conflict?.code === CALENDAR_CONFLICT_WARNING && conflict.conflicts?.length)) {
+          if (!isSlotChanged(value, this.form.getRawValue() as CalendarEventFormValue)) {
+            this.showConflicts(value, conflict.conflicts ?? [], blocking)
+          }
           return
         }
         // With an error object the toast body is rendered as HTML: the title is user content
@@ -247,23 +292,36 @@ export class CalendarEventDialogComponent implements OnInit {
     })
   }
 
-  private showConflicts(value: CalendarEventFormValue, conflicts: CalendarConflict[]) {
+  private showConflicts(value: CalendarEventFormValue, conflicts: CalendarConflict[], blocking: boolean) {
+    const items = conflicts.map((conflict) => this.toConflictItem(conflict))
+    const blockingNames = blocking ? items.filter((item) => item.calendar.blocking).map((item) => item.calendar.name) : []
     this.conflictValue = value
-    this.hiddenConflicts.set(Math.max(conflicts.length - CALENDAR_MAX_SHOWN_CONFLICTS, 0))
-    this.conflicts.set(conflicts.slice(0, CALENDAR_MAX_SHOWN_CONFLICTS).map((conflict) => this.toConflictItem(conflict)))
+    this.blocked.set(blocking)
+    this.blockedBy.set([...new Set(blockingNames)].join(', '))
+    this.hiddenConflicts.set(Math.max(items.length - CALENDAR_MAX_SHOWN_CONFLICTS, 0))
+    this.conflicts.set(items.slice(0, CALENDAR_MAX_SHOWN_CONFLICTS))
   }
 
   private dropOutdatedConflicts() {
     if (!this.conflictValue || !isSlotChanged(this.conflictValue, this.form.getRawValue() as CalendarEventFormValue)) return
     this.conflictValue = null
+    this.blocked.set(false)
+    this.blockedBy.set('')
     this.conflicts.set([])
     this.hiddenConflicts.set(0)
   }
 
-  private toConflictItem({ id, title, startAt, endAt, allDay }: CalendarConflict): ConflictItem {
+  private toConflictItem(conflict: CalendarConflict): ConflictItem {
+    const { id, startAt, endAt, allDay } = conflict
+    // Masked conflicts have no title: the template shows "Busy" instead
+    const title = conflict.masked ? '' : (conflict.title ?? '')
     // The model reads the period like the listed events do (all-day bounds are UTC dates, exclusive end)
     const period = new CalendarEventModel({
       id,
+      calendarId: conflict.calendarId,
+      calendarName: conflict.calendarName,
+      calendarColor: conflict.calendarColor,
+      role: null,
       title,
       startAt,
       endAt,
@@ -279,7 +337,13 @@ export class CalendarEventDialogComponent implements OnInit {
       canDelete: false
     })
     // `Intl` rejects an empty language (locale not resolved yet): fall back to the browser default
-    return { id, title, allDay, period: formatEventPeriod(period, this.locale.language || undefined) }
+    const calendar = this.describeCalendar(conflict.calendarId, conflict)
+    return { id, calendar, title, allDay, period: formatEventPeriod(period, this.locale.language || undefined) }
+  }
+
+  // The server refuses a calendar the user cannot write to; a guest has no personal calendar (null)
+  private hasTargetCalendar(): boolean {
+    return !!this.selectedSource
   }
 
   private close() {

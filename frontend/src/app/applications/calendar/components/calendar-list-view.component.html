@@ -11,10 +11,13 @@
 
         <div class="calendar-list__events">
           @for (item of group.items; track item.event.id) {
+            @let look = appearance()(item.event);
             <article
               class="calendar-event-card"
               [class.calendar-event-card--interactive]="item.event.canEdit"
               [class.calendar-event-card--all-day]="item.isAllDayOnDay"
+              [class.calendar-event-card--masked]="item.event.masked"
+              [style.--cal-event-color]="look.color"
               (click)="onCardClick(item.event)"
             >
               <span class="calendar-event-card__accent" aria-hidden="true"></span>
@@ -31,10 +34,21 @@
               </div>
 
               <div class="calendar-event-card__body">
-                <h3 class="calendar-event-card__title">{{ item.event.title }}</h3>
+                <h3 class="calendar-event-card__title">
+                  @if (item.event.masked) {
+                    <svg [lucideIcon]="icons.LucideLock" class="calendar-lock" aria-hidden="true"></svg>
+                  }
+                  {{ look.title }}
+                </h3>
 
-                @if (item.event.location || item.event.meetingUrl) {
+                @if (look.sourceName || item.event.location || item.event.meetingUrl) {
                   <div class="calendar-event-card__meta">
+                    @if (look.sourceName) {
+                      <span class="calendar-meta-item calendar-source-tag">
+                        <span class="calendar-source-tag__dot" aria-hidden="true"></span>
+                        <span class="text-truncate">{{ look.sourceName }}</span>
+                      </span>
+                    }
                     @if (item.event.location) {
                       <span class="calendar-meta-item">
                         <svg [lucideIcon]="icons.LucideMapPin" aria-hidden="true"></svg>
@@ -42,11 +56,7 @@
                       </span>
                     }
                     @if (item.event.meetingUrl) {
-                      <button
-                        type="button"
-                        class="calendar-meeting-link"
-                        (click)="onOpenMeeting($event, item.event.meetingUrl)"
-                      >
+                      <button type="button" class="calendar-meeting-link" (click)="onOpenMeeting($event, item.event.meetingUrl)">
                         <svg [lucideIcon]="icons.LucideVideo" aria-hidden="true"></svg>
                         <span l10nTranslate>calendar_open_meeting</span>
                         <svg [lucideIcon]="icons.LucideExternalLink" aria-hidden="true"></svg>

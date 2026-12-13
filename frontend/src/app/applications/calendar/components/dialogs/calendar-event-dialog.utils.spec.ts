@@ -8,6 +8,7 @@ import {
   buildUpdatePayload,
   type CalendarEventFormValue,
   formatEventPeriod,
+  isSlotChanged,
   needsConflictCheck,
   resolvePeriod,
   withConflictOverride
@@ -21,6 +22,7 @@ const AUCKLAND = 'Pacific/Auckland' // UTC+13 (DST) in March
 const plain = (text: string): string => text.replace(/\s/g, ' ')
 
 const makeForm = (overrides: Partial<CalendarEventFormValue> = {}): CalendarEventFormValue => ({
+  calendarId: null,
   title: 'Planning',
   allDay: false,
   busyStatus: 'busy',
@@ -33,6 +35,14 @@ const makeForm = (overrides: Partial<CalendarEventFormValue> = {}): CalendarEven
   description: '',
   ...overrides
 })
+
+/* The changed fields of an update, without the destination that goes along with them */
+const changesOf = (initial: CalendarEventFormValue, current: CalendarEventFormValue) => {
+  const payload = buildUpdatePayload(initial, current)
+  if (!payload) return null
+  const { calendarId: _calendarId, timezone: _timezone, ...changes } = payload
+  return changes
+}
 
 describe('calendar event dialog utils', () => {
   describe('allDayEndBeforeMidnight', () => {
@@ -156,6 +166,8 @@ describe('calendar event dialog utils', () => {
       withTimeZone(SAO_PAULO, () => {
         const payload = buildCreatePayload(makeForm())
         expect(payload).toEqual({
+          calendarId: null,
+          timezone: SAO_PAULO,
           title: 'Planning',
           allDay: false,
           busyStatus: 'busy',
@@ -173,6 +185,8 @@ describe('calendar event dialog utils', () => {
             makeForm({ allDay: true, busyStatus: 'free', endDate: new Date(2026, 2, 10), startTime: '', endTime: '' })
           )
           expect(payload).toEqual({
+            calendarId: null,
+            timezone: zone,
             title: 'Planning',
             allDay: true,
             busyStatus: 'free',
@@ -212,7 +226,7 @@ describe('calendar event dialog utils', () => {
           description: 'Agenda\nitem'
         })
         const bare = buildCreatePayload(makeForm({ location: '  ', meetingUrl: ' ', description: '   ' }))
-        expect(Object.keys(bare).sort()).toEqual(['allDay', 'busyStatus', 'endAt', 'startAt', 'title'])
+        expect(Object.keys(bare).sort()).toEqual(['allDay', 'busyStatus', 'calendarId', 'endAt', 'startAt', 'timezone', 'title'])
       })
     })
 
@@ -244,33 +258,33 @@ describe('calendar event dialog utils', () => {
 
     it('should return null (never `{}`) when nothing changed', () => {
       withTimeZone(SAO_PAULO, () => {
-        expect(buildUpdatePayload(timedInitial(), timedInitial())).toBeNull()
-        expect(buildUpdatePayload(allDayInitial(), allDayInitial())).toBeNull()
+        expect(changesOf(timedInitial(), timedInitial())).toBeNull()
+        expect(changesOf(allDayInitial(), allDayInitial())).toBeNull()
       })
     })
 
     it('should send the title only, trimmed', () => {
       withTimeZone(SAO_PAULO, () => {
-        expect(buildUpdatePayload(timedInitial(), { ...timedInitial(), title: ' Retro ' })).toEqual({ title: 'Retro' })
+        expect(changesOf(timedInitial(), { ...timedInitial(), title: ' Retro ' })).toEqual({ title: 'Retro' })
       })
     })
 
     it('should consider a title that only differs by surrounding blanks as unchanged', () => {
       withTimeZone(SAO_PAULO, () => {
-        expect(buildUpdatePayload(timedInitial(), { ...timedInitial(), title: '  Planning ' })).toBeNull()
+        expect(changesOf(timedInitial(), { ...timedInitial(), title: '  Planning ' })).toBeNull()
       })
     })
 
     it('should send the dates only, as a pair, without the unchanged fields', () => {
       withTimeZone(SAO_PAULO, () => {
-        const payload = buildUpdatePayload(timedInitial(), { ...timedInitial(), startTime: '10:00', endTime: '11:30' })
+        const payload = changesOf(timedInitial(), { ...timedInitial(), startTime: '10:00', endTime: '11:30' })
         expect(payload).toEqual({ startAt: '2026-03-10T13:00:00.000Z', endAt: '2026-03-10T14:30:00.000Z' })
       })
     })
 
     it('should send both bounds when only the end changed', () => {
       withTimeZone(SAO_PAULO, () => {
-        const payload = buildUpdatePayload(timedInitial(), { ...timedInitial(), endDate: new Date(2026, 2, 11) })
+        const payload = changesOf(timedInitial(), { ...timedInitial(), endDate: new Date(2026, 2, 11) })
         // the initial end time (10:00 local) is kept on the new end day
         expect(payload).toEqual({ startAt: '2026-03-10T12:00:00.000Z', endAt: '2026-03-11T13:00:00.000Z' })
       })
@@ -279,7 +293,7 @@ describe('calendar event dialog utils', () => {
     it('should send the INCLUSIVE end day when the dates of an all-day event change', () => {
       for (const zone of [SAO_PAULO, LOS_ANGELES, AUCKLAND]) {
         withTimeZone(zone, () => {
-          const payload = buildUpdatePayload(allDayInitial(), { ...allDayInitial(), endDate: new Date(2026, 2, 14) })
+          const payload = changesOf(allDayInitial(), { ...allDayInitial(), endDate: new Date(2026, 2, 14) })
           expect(payload).toEqual({ startAt: '2026-03-10T00:00:00.000Z', endAt: '2026-03-14T00:00:00.000Z' })
         })
       }
@@ -287,13 +301,13 @@ describe('calendar event dialog utils', () => {
 
     it('should ignore a change of the (hidden) times of an all-day event', () => {
       withTimeZone(SAO_PAULO, () => {
-        expect(buildUpdatePayload(allDayInitial(), { ...allDayInitial(), startTime: '17:00', endTime: '18:00' })).toBeNull()
+        expect(changesOf(allDayInitial(), { ...allDayInitial(), startTime: '17:00', endTime: '18:00' })).toBeNull()
       })
     })
 
     it('should send allDay + startAt + endAt together when an event becomes all-day', () => {
       withTimeZone(SAO_PAULO, () => {
-        const payload = buildUpdatePayload(timedInitial(), { ...timedInitial(), allDay: true })
+        const payload = changesOf(timedInitial(), { ...timedInitial(), allDay: true })
         // the server would otherwise reapply the default of the new mode
         expect(payload).toEqual({ allDay: true, busyStatus: 'busy', startAt: '2026-03-10T00:00:00.000Z', endAt: '2026-03-10T00:00:00.000Z' })
       })
@@ -301,7 +315,7 @@ describe('calendar event dialog utils', () => {
 
     it('should send allDay + startAt + endAt together when an all-day event becomes timed', () => {
       withTimeZone(SAO_PAULO, () => {
-        const payload = buildUpdatePayload(allDayInitial(), {
+        const payload = changesOf(allDayInitial(), {
           ...allDayInitial(),
           allDay: false,
           startTime: '09:00',
@@ -314,22 +328,22 @@ describe('calendar event dialog utils', () => {
 
     it('should send the three keys even when the toggle is the only change', () => {
       withTimeZone(SAO_PAULO, () => {
-        const payload = buildUpdatePayload(allDayInitial(), { ...allDayInitial(), allDay: false, endDate: new Date(2026, 2, 11) })
+        const payload = changesOf(allDayInitial(), { ...allDayInitial(), allDay: false, endDate: new Date(2026, 2, 11) })
         expect(Object.keys(payload).sort()).toEqual(['allDay', 'busyStatus', 'endAt', 'startAt'])
       })
     })
 
     it('should clear emptied optional fields with null', () => {
       withTimeZone(SAO_PAULO, () => {
-        const payload = buildUpdatePayload(timedInitial(), { ...timedInitial(), location: '', meetingUrl: '  ', description: '' })
+        const payload = changesOf(timedInitial(), { ...timedInitial(), location: '', meetingUrl: '  ', description: '' })
         expect(payload).toEqual({ location: null, meetingUrl: null, description: null })
       })
     })
 
     it('should send only the optional field that changed', () => {
       withTimeZone(SAO_PAULO, () => {
-        expect(buildUpdatePayload(timedInitial(), { ...timedInitial(), location: 'Room 2' })).toEqual({ location: 'Room 2' })
-        expect(buildUpdatePayload(makeForm(), { ...makeForm(), meetingUrl: 'https://meet.example.com/y' })).toEqual({
+        expect(changesOf(timedInitial(), { ...timedInitial(), location: 'Room 2' })).toEqual({ location: 'Room 2' })
+        expect(changesOf(makeForm(), { ...makeForm(), meetingUrl: 'https://meet.example.com/y' })).toEqual({
           meetingUrl: 'https://meet.example.com/y'
         })
       })
@@ -337,16 +351,16 @@ describe('calendar event dialog utils', () => {
 
     it('should combine several changes in one payload', () => {
       withTimeZone(SAO_PAULO, () => {
-        const payload = buildUpdatePayload(timedInitial(), { ...timedInitial(), title: 'Retro', endTime: '10:30', description: '' })
+        const payload = changesOf(timedInitial(), { ...timedInitial(), title: 'Retro', endTime: '10:30', description: '' })
         expect(payload).toEqual({ title: 'Retro', description: null, startAt: '2026-03-10T12:00:00.000Z', endAt: '2026-03-10T13:30:00.000Z' })
       })
     })
 
     it('should return null when the changed period is invalid or the title is blank', () => {
       withTimeZone(SAO_PAULO, () => {
-        expect(buildUpdatePayload(timedInitial(), { ...timedInitial(), endTime: '08:00' })).toBeNull()
-        expect(buildUpdatePayload(timedInitial(), { ...timedInitial(), title: ' ' })).toBeNull()
-        expect(buildUpdatePayload(allDayInitial(), { ...allDayInitial(), endDate: new Date(2026, 2, 9) })).toBeNull()
+        expect(changesOf(timedInitial(), { ...timedInitial(), endTime: '08:00' })).toBeNull()
+        expect(changesOf(timedInitial(), { ...timedInitial(), title: ' ' })).toBeNull()
+        expect(changesOf(allDayInitial(), { ...allDayInitial(), endDate: new Date(2026, 2, 9) })).toBeNull()
       })
     })
 
@@ -358,7 +372,7 @@ describe('calendar event dialog utils', () => {
             makeEvent({ startAt: '2026-03-10T12:30:00.000Z', endAt: '2026-03-10T14:00:00.000Z', location: 'Room' })
           ]) {
             const initial = buildInitialFormValue(event)
-            expect(buildUpdatePayload(initial, buildInitialFormValue(event))).toBeNull()
+            expect(changesOf(initial, buildInitialFormValue(event))).toBeNull()
           }
         })
       }
@@ -378,12 +392,53 @@ describe('calendar event dialog utils', () => {
     })
 
     it('should send the availability alone when it is the only change', () => {
-      expect(buildUpdatePayload(makeForm(), makeForm({ busyStatus: 'free' }))).toEqual({ busyStatus: 'free' })
+      expect(changesOf(makeForm(), makeForm({ busyStatus: 'free' }))).toEqual({ busyStatus: 'free' })
     })
 
     it('should add ignoreConflicts only to a confirmed write', () => {
       expect(withConflictOverride({ title: 'x' }, true)).toEqual({ title: 'x', ignoreConflicts: true })
       expect(withConflictOverride({ title: 'x' }, false)).toEqual({ title: 'x' })
+    })
+  })
+
+  describe('calendar and time zone', () => {
+    it('should preselect the given calendar on creation and keep the one of an edited event', () => {
+      expect(buildInitialFormValue(null).calendarId).toBeNull()
+      expect(buildInitialFormValue(null, '2026-03-10', new Date(), '14:00', false, 3).calendarId).toBe(3)
+      expect(buildInitialFormValue(makeEvent({ calendarId: 5 }), null, new Date(), null, false, 3).calendarId).toBe(5)
+      expect(buildInitialFormValue(makeEvent(), null, new Date(), null, false, 3).calendarId).toBeNull()
+    })
+
+    it('should send the collaborative calendar and the time zone of the browser on creation', () => {
+      withTimeZone(AUCKLAND, () => {
+        expect(buildCreatePayload(makeForm({ calendarId: 3 }))).toMatchObject({ calendarId: 3, timezone: AUCKLAND })
+      })
+    })
+
+    it('should send the calendar of the event and the time zone along with a change', () => {
+      withTimeZone(SAO_PAULO, () => {
+        const initial = makeForm({ calendarId: 3 })
+        expect(buildUpdatePayload(initial, { ...initial, title: 'Retro' })).toEqual({ title: 'Retro', calendarId: 3, timezone: SAO_PAULO })
+      })
+    })
+
+    // The API refuses an update made of the destination fields only
+    it('should not turn the destination fields into a change', () => {
+      expect(buildUpdatePayload(makeForm({ calendarId: 3 }), makeForm({ calendarId: 3 }))).toBeNull()
+    })
+
+    it('should omit a time zone that cannot be told', () => {
+      expect(buildCreatePayload(makeForm(), '')).not.toHaveProperty('timezone')
+      expect(buildConflictCheckPayload(makeForm(), undefined, '')).not.toHaveProperty('timezone')
+      expect(buildUpdatePayload(makeForm(), makeForm({ title: 'Retro' }), '')).not.toHaveProperty('timezone')
+    })
+
+    it('should treat another calendar as another slot to check', () => {
+      expect(isSlotChanged(makeForm({ calendarId: 3 }), makeForm({ calendarId: 4 }))).toBe(true)
+      expect(isSlotChanged(makeForm(), makeForm({ calendarId: 3 }))).toBe(true)
+      expect(isSlotChanged(makeForm({ calendarId: 3 }), makeForm({ calendarId: 3, title: 'Retro' }))).toBe(false)
+      expect(needsConflictCheck(makeForm({ calendarId: 3 }), makeForm({ calendarId: 4 }), true)).toBe(true)
+      expect(needsConflictCheck(makeForm({ calendarId: 3 }), makeForm({ calendarId: 4, busyStatus: 'free' }), true)).toBe(false)
     })
   })
 
@@ -419,7 +474,9 @@ describe('calendar event dialog utils', () => {
   describe('buildConflictCheckPayload', () => {
     it('should describe the slot of a timed event and exclude the edited one', () => {
       withTimeZone(SAO_PAULO, () => {
-        expect(buildConflictCheckPayload(makeForm(), 7)).toEqual({
+        expect(buildConflictCheckPayload(makeForm({ calendarId: 3 }), 7)).toEqual({
+          calendarId: 3,
+          timezone: SAO_PAULO,
           startAt: '2026-03-10T12:00:00.000Z',
           endAt: '2026-03-10T13:00:00.000Z',
           allDay: false,
@@ -430,7 +487,9 @@ describe('calendar event dialog utils', () => {
     })
 
     it('should send the inclusive days of an all-day event without any excluded id on creation', () => {
-      expect(buildConflictCheckPayload(makeForm({ allDay: true, endDate: new Date(2026, 2, 12) }))).toEqual({
+      expect(buildConflictCheckPayload(makeForm({ allDay: true, endDate: new Date(2026, 2, 12) }), undefined, SAO_PAULO)).toEqual({
+        calendarId: null,
+        timezone: SAO_PAULO,
         startAt: '2026-03-10T00:00:00.000Z',
         endAt: '2026-03-12T00:00:00.000Z',
         allDay: true,

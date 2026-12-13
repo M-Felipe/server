@@ -4,6 +4,7 @@ import {
   LucideCalendar,
   LucideDynamicIcon,
   LucideExternalLink,
+  LucideLock,
   LucideMapPin,
   LucidePencil,
   LucidePlus,
@@ -18,6 +19,7 @@ import type { CalendarDayKey } from '../../interfaces/calendar.interface'
 import type { CalendarEventModel } from '../../models/calendar-event.model'
 import { CalendarStateService } from '../../services/calendar-state.service'
 import { capitalizeFirst, dayKeyToLocalDate, formatDayLong } from '../../utils/calendar-date.utils'
+import { injectEventAppearance } from '../../utils/calendar-source.utils'
 import {
   buildDayEventDisplay,
   type CalendarDayEventDisplay,
@@ -42,6 +44,7 @@ export class CalendarDayEventsDialogComponent implements OnInit {
   protected readonly icons = {
     LucideCalendar,
     LucideExternalLink,
+    LucideLock,
     LucideMapPin,
     LucidePencil,
     LucidePlus,
@@ -51,6 +54,7 @@ export class CalendarDayEventsDialogComponent implements OnInit {
 
   private readonly layout = inject(LayoutService)
   private readonly state = inject(CalendarStateService)
+  protected readonly appearance = injectEventAppearance(() => this.state.calendars())
   private readonly translation = inject(L10nTranslationService)
   private readonly navbarSearch = inject(NavbarSearchService)
   private readonly daySignal = signal<CalendarDayKey | null>(null)

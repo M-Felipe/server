@@ -3,16 +3,24 @@
     <svg [lucideIcon]="icons.LucideCalendar" aria-hidden="true"></svg>
     <span class="calendar-day-dialog__title">{{ formattedDay() }}</span>
   </h4>
-  <button (click)="onClose()" [attr.aria-label]="'Close' | translate: locale.language" class="btn-close btn-close-white ms-auto" type="button"></button>
+  <button
+    (click)="onClose()"
+    [attr.aria-label]="'Close' | translate: locale.language"
+    class="btn-close btn-close-white ms-auto"
+    type="button"
+  ></button>
 </div>
 <div class="modal-body">
   @if (dayEvents().length) {
     <div class="calendar-day-dialog__list" role="list">
       @for (item of dayEvents(); track item.event.id) {
+        @let look = appearance()(item.event);
         <div
           class="calendar-day-dialog__item"
           [class.calendar-day-dialog__item--interactive]="item.event.canEdit"
           [class.calendar-day-dialog__item--all-day]="item.isAllDayOnDay"
+          [class.calendar-day-dialog__item--masked]="item.event.masked"
+          [style.--cal-event-color]="look.color"
           role="listitem"
           (click)="onSelectEvent(item.event)"
         >
@@ -28,9 +36,20 @@
                 <span class="calendar-day-dialog__range">{{ item.multiDayRangeLabel }}</span>
               }
             </div>
-            <div class="calendar-day-dialog__event-title">{{ item.event.title }}</div>
-            @if (item.event.location || item.event.meetingUrl) {
+            <div class="calendar-day-dialog__event-title">
+              @if (item.event.masked) {
+                <svg [lucideIcon]="icons.LucideLock" class="calendar-lock" aria-hidden="true"></svg>
+              }
+              {{ look.title }}
+            </div>
+            @if (look.sourceName || item.event.location || item.event.meetingUrl) {
               <div class="calendar-day-dialog__meta">
+                @if (look.sourceName) {
+                  <span class="calendar-meta-item calendar-source-tag">
+                    <span class="calendar-source-tag__dot" aria-hidden="true"></span>
+                    <span class="text-truncate">{{ look.sourceName }}</span>
+                  </span>
+                }
                 @if (item.event.location) {
                   <span class="calendar-meta-item">
                     <svg [lucideIcon]="icons.LucideMapPin" aria-hidden="true"></svg>
@@ -38,11 +57,7 @@
                   </span>
                 }
                 @if (item.event.meetingUrl) {
-                  <button
-                    type="button"
-                    class="calendar-meeting-link"
-                    (click)="onOpenMeeting($event, item.event.meetingUrl)"
-                  >
+                  <button type="button" class="calendar-meeting-link" (click)="onOpenMeeting($event, item.event.meetingUrl)">
                     <svg [lucideIcon]="icons.LucideVideo" aria-hidden="true"></svg>
                     <span l10nTranslate>calendar_open_meeting</span>
                     <svg [lucideIcon]="icons.LucideExternalLink" aria-hidden="true"></svg>

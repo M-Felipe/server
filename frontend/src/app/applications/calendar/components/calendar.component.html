@@ -12,6 +12,20 @@
   </button>
 
   <button
+    (click)="toggleSourcesPanel()"
+    [attr.aria-label]="'calendar_my_calendars' | translate: locale.language"
+    [attr.aria-expanded]="isCompact() ? null : panelOpen()"
+    [attr.aria-haspopup]="isCompact() ? 'dialog' : null"
+    [tooltip]="'calendar_my_calendars' | translate: locale.language"
+    [class.active]="!isCompact() && panelOpen()"
+    class="btn btn-default app-top-menu-tool-bar__action--icon calendar-toolbar__sources"
+    type="button"
+  >
+    <svg [lucideIcon]="icons.LucidePanelLeft" aria-hidden="true"></svg>
+    <span class="calendar-toolbar__sources-label" l10nTranslate>calendar_calendars</span>
+  </button>
+
+  <button
     (click)="state.today()"
     [attr.aria-label]="'Today' | translate: locale.language"
     class="btn btn-default calendar-toolbar__today"
@@ -89,58 +103,82 @@
   </div>
 </div>
 
-<div class="calendar-viewport" appAutoResize [useMaxHeight]="false" [resizeOffset]="85">
-  @if (state.truncated() && !state.error()) {
-    <div class="calendar-banner calendar-banner--warning" role="status">
-      <svg [lucideIcon]="icons.LucideTriangleAlert" aria-hidden="true"></svg>
-      <span>{{ 'calendar_truncated_warning' | translate: locale.language : { max: maxListResults } }}</span>
-    </div>
+<div class="calendar-layout">
+  @if (!isCompact() && panelOpen()) {
+    <aside class="calendar-side">
+      <div class="calendar-side__scroll">
+        <app-calendar-sources-panel (createCalendar)="onNewCalendar()" (manageCalendar)="onManageCalendar($event)" />
+      </div>
+    </aside>
   }
 
-  @if (state.error()) {
-    <div class="calendar-banner calendar-banner--error" role="alert">
-      <div class="calendar-banner__content">
-        <svg [lucideIcon]="icons.LucideCircleAlert" aria-hidden="true"></svg>
-        <div class="calendar-banner__text">
-          <div class="calendar-banner__title" l10nTranslate>calendar_error_load</div>
-          <div class="calendar-banner__detail">{{ state.error() }}</div>
-        </div>
+  <div class="calendar-viewport" appAutoResize [useMaxHeight]="false" [resizeOffset]="85">
+    @if (state.truncated() && !state.error()) {
+      <div class="calendar-banner calendar-banner--warning" role="status">
+        <svg [lucideIcon]="icons.LucideTriangleAlert" aria-hidden="true"></svg>
+        <span>{{ 'calendar_truncated_warning' | translate: locale.language : { max: maxListResults } }}</span>
       </div>
-      <button (click)="state.refresh()" class="btn btn-default btn-sm" type="button" l10nTranslate>Retry</button>
-    </div>
-  } @else if (state.loading() && !state.events().length) {
-    <div class="calendar-loading" role="status" aria-live="polite">
-      <span class="spinner-border spinner-border-sm" aria-hidden="true"></span>
-      <span l10nTranslate>calendar_loading</span>
-    </div>
-  } @else if (state.viewMode() === viewModes.MONTH) {
-    <app-calendar-month-view
-      [anchorDate]="state.anchorDate()"
-      [events]="filteredEvents()"
-      [canCreate]="canCreate()"
-      (dayClick)="openCreateDialog($event)"
-      (eventClick)="openEditDialog($event)"
-      (moreClick)="openDayEventsDialog($event)"
-    />
-  } @else if (state.viewMode() === viewModes.WEEK) {
-    <app-calendar-week-view
-      [anchorDate]="state.anchorDate()"
-      [events]="filteredEvents()"
-      [canCreate]="canCreate()"
-      (slotClick)="openSlotCreateDialog($event)"
-      (eventClick)="openEditDialog($event)"
-      (moreClick)="openDayEventsDialog($event)"
-    />
-  } @else {
-    <app-calendar-list-view
-      [anchorDate]="state.anchorDate()"
-      [events]="filteredEvents()"
-      [canCreate]="canCreate()"
-      [hasActiveFilter]="hasActiveFilter()"
-      [loading]="state.loading()"
-      (createClick)="openCreateDialog()"
-      (editClick)="openEditDialog($event)"
-      (deleteClick)="openDeleteDialog($event)"
-    />
-  }
+    }
+
+    @if (state.error()) {
+      <div class="calendar-banner calendar-banner--error" role="alert">
+        <div class="calendar-banner__content">
+          <svg [lucideIcon]="icons.LucideCircleAlert" aria-hidden="true"></svg>
+          <div class="calendar-banner__text">
+            <div class="calendar-banner__title" l10nTranslate>calendar_error_load</div>
+            <div class="calendar-banner__detail">{{ state.error() }}</div>
+          </div>
+        </div>
+        <button (click)="state.refresh()" class="btn btn-default btn-sm" type="button" l10nTranslate>Retry</button>
+      </div>
+    } @else if (state.loading() && !state.events().length) {
+      <div class="calendar-loading" role="status" aria-live="polite">
+        <span class="spinner-border spinner-border-sm" aria-hidden="true"></span>
+        <span l10nTranslate>calendar_loading</span>
+      </div>
+    } @else if (state.noSelection()) {
+      <div class="calendar-empty calendar-empty--selection" role="status">
+        <span class="calendar-empty__icon" aria-hidden="true">
+          <svg [lucideIcon]="icons.LucidePanelLeft"></svg>
+        </span>
+        <p class="calendar-empty__title" l10nTranslate>calendar_no_selection</p>
+        <p class="calendar-empty__hint" l10nTranslate>calendar_no_selection_hint</p>
+        @if (isCompact() || !panelOpen()) {
+          <button type="button" class="btn btn-primary mt-1" (click)="toggleSourcesPanel()" l10nTranslate>calendar_my_calendars</button>
+        }
+      </div>
+    } @else if (state.viewMode() === viewModes.MONTH) {
+      <app-calendar-month-view
+        [anchorDate]="state.anchorDate()"
+        [events]="filteredEvents()"
+        [canCreate]="canCreate()"
+        [sources]="state.calendars()"
+        (dayClick)="openCreateDialog($event)"
+        (eventClick)="openEditDialog($event)"
+        (moreClick)="openDayEventsDialog($event)"
+      />
+    } @else if (state.viewMode() === viewModes.WEEK) {
+      <app-calendar-week-view
+        [anchorDate]="state.anchorDate()"
+        [events]="filteredEvents()"
+        [canCreate]="canCreate()"
+        [sources]="state.calendars()"
+        (slotClick)="openSlotCreateDialog($event)"
+        (eventClick)="openEditDialog($event)"
+        (moreClick)="openDayEventsDialog($event)"
+      />
+    } @else {
+      <app-calendar-list-view
+        [anchorDate]="state.anchorDate()"
+        [events]="filteredEvents()"
+        [canCreate]="canCreate()"
+        [sources]="state.calendars()"
+        [hasActiveFilter]="hasActiveFilter()"
+        [loading]="state.loading()"
+        (createClick)="openCreateDialog()"
+        (editClick)="openEditDialog($event)"
+        (deleteClick)="openDeleteDialog($event)"
+      />
+    }
+  </div>
 </div>

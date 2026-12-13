@@ -26,6 +26,7 @@
   <div class="form-validation">
     <input
       #InputTypeHead
+      [attr.aria-label]="inputLabel()"
       #typeaheadDirective="bs-typeahead"
       (keydown.escape)="typeaheadDirective.isOpen ? $event.stopPropagation() : null"
       (typeaheadOnSelect)="onSelect($event)"

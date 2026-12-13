@@ -27,7 +27,7 @@ const requiredKeys = [...calendarKeys, ...PLAIN_KEYS]
 // `fallback` is disabled: a key missing from a locale is displayed raw, so every locale must define all of them
 describe('calendar translations', () => {
   it('should define the calendar keys and the plain keys in English', () => {
-    expect(calendarKeys.length).toBeGreaterThanOrEqual(44)
+    expect(calendarKeys.length).toBeGreaterThanOrEqual(129)
     expect(PLAIN_KEYS.filter((key) => !(key in en))).toEqual([])
   })
 

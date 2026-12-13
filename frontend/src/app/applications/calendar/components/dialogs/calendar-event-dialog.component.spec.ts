@@ -1,13 +1,15 @@
 import { HttpErrorResponse } from '@angular/common/http'
+import { signal } from '@angular/core'
 import { ComponentFixture, TestBed } from '@angular/core/testing'
 import { provideL10nTranslation } from 'angular-l10n'
 import { BsModalRef } from 'ngx-bootstrap/modal'
 import { Observable, of, Subject, throwError } from 'rxjs'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { LayoutService } from '../../../../layout/layout.service'
+import type { CalendarSource } from '../../interfaces/calendar.interface'
 import { CalendarService } from '../../services/calendar.service'
 import { CalendarStateService } from '../../services/calendar-state.service'
-import { makeEvent } from '../../testing/calendar-test.utils'
+import { makeCollaborativeSource, makeEvent, makePersonalSource, makePreferences } from '../../testing/calendar-test.utils'
 import { CalendarEventDeleteDialogComponent } from './calendar-event-delete-dialog.component'
 import { CalendarEventDialogComponent } from './calendar-event-dialog.component'
 
@@ -18,6 +20,7 @@ const layout = {
 }
 
 const state = {
+  calendars: signal<CalendarSource[]>([makePersonalSource()]),
   createEvent: vi.fn<(...args: unknown[]) => Observable<unknown>>(),
   updateEvent: vi.fn<(...args: unknown[]) => Observable<unknown>>(),
   deleteEvent: vi.fn<(...args: unknown[]) => Observable<void>>(),
@@ -70,9 +73,13 @@ const submit = (fixture: ComponentFixture<unknown>) => {
 
 const submitButton = (fixture: ComponentFixture<unknown>) => query<HTMLButtonElement>(fixture, 'button[type="submit"]')
 
+// Sent along with every write of a personal event
+const personal = { calendarId: null, timezone: Intl.DateTimeFormat().resolvedOptions().timeZone }
+
 describe('CalendarEventDialogComponent', () => {
   beforeEach(() => {
     vi.clearAllMocks()
+    state.calendars.set([makePersonalSource()])
     api.getConflicts.mockReturnValue(of({ conflicts: [] }))
   })
 
@@ -128,6 +135,7 @@ describe('CalendarEventDialogComponent', () => {
       expect(submitButton(fixture).disabled).toBe(false)
       submit(fixture)
       expect(state.createEvent).toHaveBeenCalledWith({
+        ...personal,
         title: 'Planning',
         allDay: false,
         busyStatus: 'busy',
@@ -150,6 +158,7 @@ describe('CalendarEventDialogComponent', () => {
       expect(query(fixture, '#calendar-event-end-time')).toBeNull()
       submit(fixture)
       expect(state.createEvent).toHaveBeenCalledWith({
+        ...personal,
         title: 'Holiday',
         allDay: true,
         busyStatus: 'free',
@@ -227,6 +236,7 @@ describe('CalendarEventDialogComponent', () => {
       expect(form.controls.endDate.value).toEqual(new Date(2026, 2, 10))
       submit(fixture)
       expect(state.createEvent).toHaveBeenCalledWith({
+        ...personal,
         title: 'Late',
         allDay: true,
         busyStatus: 'free',
@@ -305,7 +315,7 @@ describe('CalendarEventDialogComponent', () => {
       type(fixture, '#calendar-event-title', 'Retro')
       expect(submitButton(fixture).disabled).toBe(false)
       submit(fixture)
-      expect(state.updateEvent).toHaveBeenCalledWith(7, { title: 'Retro' })
+      expect(state.updateEvent).toHaveBeenCalledWith(7, { ...personal, title: 'Retro' })
       expect(layout.sendNotification).toHaveBeenCalledWith('success', 'calendar_event_updated', 'Retro')
       expect(layout.closeDialog).toHaveBeenCalledTimes(1)
     })
@@ -315,7 +325,7 @@ describe('CalendarEventDialogComponent', () => {
       const fixture = setup(CalendarEventDialogComponent, { event: event() })
       type(fixture, '#calendar-event-location', '')
       submit(fixture)
-      expect(state.updateEvent).toHaveBeenCalledWith(7, { location: null })
+      expect(state.updateEvent).toHaveBeenCalledWith(7, { ...personal, location: null })
     })
 
     it('should disable the save button again when the change is reverted', () => {
@@ -333,6 +343,7 @@ describe('CalendarEventDialogComponent', () => {
       fixture.detectChanges()
       submit(fixture)
       expect(state.updateEvent).toHaveBeenCalledWith(7, {
+        ...personal,
         allDay: true,
         busyStatus: 'free',
         startAt: '2026-03-10T00:00:00.000Z',
@@ -431,6 +442,7 @@ describe('CalendarEventDialogComponent availability and conflicts', () => {
 
   beforeEach(() => {
     vi.clearAllMocks()
+    state.calendars.set([makePersonalSource()])
     api.getConflicts.mockReturnValue(of({ conflicts: [] }))
     state.createEvent.mockReturnValue(of(makeEvent()))
     state.updateEvent.mockReturnValue(of(makeEvent()))
@@ -478,7 +490,7 @@ describe('CalendarEventDialogComponent availability and conflicts', () => {
     type(fixture, '#calendar-event-title', 'Retro')
     submit(fixture)
     expect(api.getConflicts).not.toHaveBeenCalled()
-    expect(state.updateEvent).toHaveBeenCalledWith(7, { title: 'Retro' })
+    expect(state.updateEvent).toHaveBeenCalledWith(7, { ...personal, title: 'Retro' })
   })
 
   it('should show the conflicts and send nothing on the first submit', () => {
@@ -603,6 +615,206 @@ describe('CalendarEventDialogComponent availability and conflicts', () => {
     fixture.destroy()
     pending.next({ conflicts: [] })
     expect(state.createEvent).not.toHaveBeenCalled()
+  })
+})
+
+describe('CalendarEventDialogComponent calendar selection and blocked slots', () => {
+  const room = () => makeCollaborativeSource(3, { name: 'Room A', color: '#2e8b47', conflictPolicy: 'block' })
+  const team = () => makeCollaborativeSource(4, { name: 'Team' })
+  const readOnly = () => makeCollaborativeSource(5, { name: 'Read only', role: 1, canCreate: false })
+  const hidden = makePreferences({ visibleInOverlay: false })
+
+  const conflict = (overrides: Record<string, unknown> = {}) => ({
+    id: 1,
+    calendarId: 3,
+    calendarName: 'Room A',
+    calendarColor: '#2e8b47',
+    title: 'Board meeting',
+    masked: false,
+    startAt: new Date(2026, 2, 10, 9, 30).toISOString(),
+    endAt: new Date(2026, 2, 10, 10, 30).toISOString(),
+    allDay: false,
+    busyStatus: 'busy',
+    ...overrides
+  })
+  const blockedError = () => new HttpErrorResponse({ status: 409, error: { code: 'CALENDAR_CONFLICT_BLOCKED', conflicts: [conflict()] } })
+
+  const select = (fixture: ComponentFixture<unknown>) => query<HTMLSelectElement>(fixture, '#calendar-event-calendar')
+  const options = (fixture: ComponentFixture<unknown>) => [...select(fixture).options].map((option) => option.textContent.trim())
+  const selected = (fixture: ComponentFixture<unknown>) => options(fixture)[select(fixture).selectedIndex]
+  const choose = (fixture: ComponentFixture<unknown>, index: number) => {
+    select(fixture).selectedIndex = index
+    select(fixture).dispatchEvent(new Event('change'))
+    fixture.detectChanges()
+  }
+  const dotColor = (fixture: ComponentFixture<unknown>, scope: string) => query(fixture, `${scope} .calendar-event-dot`).style.backgroundColor
+  const card = (fixture: ComponentFixture<unknown>) => query(fixture, '.calendar-event-conflicts .alert')
+
+  const create = () => {
+    const fixture = setup(CalendarEventDialogComponent, { day: '2026-03-10' })
+    type(fixture, '#calendar-event-title', 'Planning')
+    return fixture
+  }
+  const editRoomEvent = () =>
+    setup(CalendarEventDialogComponent, {
+      event: makeEvent({
+        id: 7,
+        calendarId: 3,
+        calendarName: 'Room A',
+        scope: 'collaborative',
+        title: 'Planning',
+        startAt: new Date(2026, 2, 10, 9, 0).toISOString(),
+        endAt: new Date(2026, 2, 10, 10, 0).toISOString()
+      })
+    })
+
+  beforeEach(() => {
+    vi.clearAllMocks()
+    state.calendars.set([makePersonalSource(), room(), team(), readOnly()])
+    api.getConflicts.mockReturnValue(of({ blocking: false, conflicts: [] }))
+    state.createEvent.mockReturnValue(of(makeEvent()))
+    state.updateEvent.mockReturnValue(of(makeEvent()))
+  })
+
+  it('should offer the calendars the user can write to, the personal one preselected', () => {
+    const fixture = create()
+    expect(options(fixture)).toEqual(['calendar_source_personal', 'Room A', 'Team'])
+    expect(selected(fixture)).toBe('calendar_source_personal')
+    expect(query(fixture, 'label[for="calendar-event-calendar"]').textContent).toContain('calendar_field')
+  })
+
+  it('should create in the chosen calendar and show its color', () => {
+    const fixture = create()
+    choose(fixture, 1)
+    expect(dotColor(fixture, '.input-group-text')).toBe('#2e8b47')
+    submit(fixture)
+    expect(api.getConflicts).toHaveBeenCalledWith(expect.objectContaining({ calendarId: 3, timezone: personal.timezone }))
+    expect(state.createEvent).toHaveBeenCalledWith(expect.objectContaining({ calendarId: 3, timezone: personal.timezone }))
+  })
+
+  it('should preselect the first displayed calendar when the personal one is hidden, and keep the hidden one offered', () => {
+    state.calendars.set([makePersonalSource({ preferences: hidden }), room(), team()])
+    const fixture = create()
+    expect(options(fixture)).toEqual(['calendar_source_personal (calendar_hidden)', 'Room A', 'Team'])
+    expect(selected(fixture)).toBe('Room A')
+    expect(query(fixture, '#calendar-event-calendar-hint')).toBeNull()
+
+    choose(fixture, 0)
+    expect(query(fixture, '#calendar-event-calendar-hint').textContent).toContain('calendar_hidden_hint')
+    expect(select(fixture).getAttribute('aria-describedby')).toBe('calendar-event-calendar-hint')
+  })
+
+  it('should fall back to a hidden calendar when none of the writable ones is displayed', () => {
+    state.calendars.set([makePersonalSource({ canCreate: false }), makeCollaborativeSource(4, { name: 'Team', preferences: hidden })])
+    const fixture = create()
+    expect(selected(fixture)).toBe('Team (calendar_hidden)')
+    submit(fixture)
+    expect(state.createEvent).toHaveBeenCalledWith(expect.objectContaining({ calendarId: 4 }))
+  })
+
+  it('should not create anything without a writable calendar', () => {
+    state.calendars.set([readOnly()])
+    const fixture = create()
+    expect(submitButton(fixture).disabled).toBe(true)
+    submit(fixture)
+    expect(api.getConflicts).not.toHaveBeenCalled()
+    expect(state.createEvent).not.toHaveBeenCalled()
+  })
+
+  it('should show the calendar of an edited event without letting it change', () => {
+    const fixture = editRoomEvent()
+    expect(select(fixture)).toBeNull()
+    expect(query(fixture, '.calendar-event-calendar').textContent).toContain('Room A')
+    expect(dotColor(fixture, '.calendar-event-calendar')).toBe('#2e8b47')
+    type(fixture, '#calendar-event-end-time', '10:30')
+    submit(fixture)
+    expect(api.getConflicts).toHaveBeenCalledWith(expect.objectContaining({ calendarId: 3, excludeEventId: 7 }))
+    expect(state.updateEvent).toHaveBeenCalledWith(7, expect.objectContaining({ calendarId: 3 }))
+  })
+
+  it('should refuse a slot the check reports as blocking', () => {
+    api.getConflicts.mockReturnValue(of({ blocking: true, conflicts: [conflict(), conflict({ id: 2, calendarId: 4, calendarName: 'Team' })] }))
+    const fixture = create()
+    submit(fixture)
+
+    expect(card(fixture).classList).toContain('alert-danger')
+    expect(card(fixture).classList).not.toContain('alert-warning')
+    expect(card(fixture).textContent).toContain('calendar_conflict_blocked_in')
+    const items = [...card(fixture).querySelectorAll('li')]
+    expect(items[0].textContent).toContain('Board meeting')
+    expect(items[0].textContent).toContain('calendar_blocked_by')
+    expect(items[0].textContent).toContain('Room A')
+    // the overlap with a `warn` calendar is listed, but it is not the one blocking
+    expect(items[1].textContent).not.toContain('calendar_blocked_by')
+    expect(submitButton(fixture).textContent).not.toContain('calendar_save_anyway')
+    expect(submitButton(fixture).disabled).toBe(true)
+    expect(submitButton(fixture).getAttribute('aria-describedby')).toBe(card(fixture).id)
+
+    submit(fixture)
+    expect(state.createEvent).not.toHaveBeenCalled()
+  })
+
+  it('should show the red card of a 409 block, without toast nor override', () => {
+    state.createEvent.mockReturnValue(throwError(() => blockedError()))
+    const fixture = create()
+    submit(fixture)
+    expect(card(fixture).classList).toContain('alert-danger')
+    expect(layout.sendNotification).not.toHaveBeenCalled()
+    expect(layout.closeDialog).not.toHaveBeenCalled()
+    expect(submitButton(fixture).disabled).toBe(true)
+    submit(fixture)
+    expect(state.createEvent).toHaveBeenCalledTimes(1)
+  })
+
+  it('should turn a confirmed warning into a block when the server refuses the slot meanwhile', () => {
+    api.getConflicts.mockReturnValue(of({ blocking: false, conflicts: [conflict({ calendarId: 4, calendarName: 'Team' })] }))
+    state.createEvent.mockReturnValue(throwError(() => blockedError()))
+    const fixture = create()
+    submit(fixture)
+    expect(card(fixture).classList).toContain('alert-warning')
+    expect(submitButton(fixture).textContent).toContain('calendar_save_anyway')
+    submit(fixture)
+    expect(state.createEvent).toHaveBeenCalledWith(expect.objectContaining({ ignoreConflicts: true }))
+    expect(card(fixture).classList).toContain('alert-danger')
+    expect(submitButton(fixture).disabled).toBe(true)
+  })
+
+  it('should show a masked conflict as busy under the name of its calendar, never with a title', () => {
+    api.getConflicts.mockReturnValue(of({ blocking: true, conflicts: [conflict({ masked: true, title: 'Secret' })] }))
+    const fixture = create()
+    submit(fixture)
+    expect(card(fixture).textContent).not.toContain('Secret')
+    expect(card(fixture).textContent).toContain('calendar_busy')
+    expect(card(fixture).textContent).toContain('Room A')
+  })
+
+  it.each([
+    ['the calendar', (fixture: ComponentFixture<unknown>) => choose(fixture, 2)],
+    ['the time', (fixture: ComponentFixture<unknown>) => type(fixture, '#calendar-event-end-time', '11:00')],
+    ['the all-day switch', (fixture: ComponentFixture<unknown>) => query<HTMLInputElement>(fixture, '#calendar-event-all-day').click()],
+    ['the availability', (fixture: ComponentFixture<unknown>) => query<HTMLInputElement>(fixture, '#calendar-event-busy').click()]
+  ])('should lift the block when the user changes %s', (_field, change) => {
+    api.getConflicts.mockReturnValue(of({ blocking: true, conflicts: [conflict()] }))
+    const fixture = create()
+    submit(fixture)
+    expect(card(fixture)).not.toBeNull()
+    change(fixture)
+    fixture.detectChanges()
+    expect(card(fixture)).toBeNull()
+    expect(submitButton(fixture).disabled).toBe(false)
+  })
+
+  it('should drop the answer of a check for a calendar the user has left meanwhile', () => {
+    const pending = new Subject<unknown>()
+    api.getConflicts.mockReturnValue(pending)
+    const fixture = create()
+    submit(fixture)
+    choose(fixture, 1)
+    pending.next({ blocking: true, conflicts: [conflict()] })
+    fixture.detectChanges()
+    expect(card(fixture)).toBeNull()
+    expect(state.createEvent).not.toHaveBeenCalled()
+    expect(submitButton(fixture).disabled).toBe(false)
   })
 })
 

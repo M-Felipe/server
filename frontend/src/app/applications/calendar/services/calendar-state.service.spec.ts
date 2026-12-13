@@ -5,32 +5,64 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { StoreService } from '../../../store/store.service'
 import type { UserType } from '../../users/interfaces/user.interface'
 import { CALENDAR_STORAGE_KEY } from '../calendar.constants'
-import type { CalendarSource } from '../interfaces/calendar.interface'
-import type { CalendarEventModel } from '../models/calendar-event.model'
-import { makeEvent } from '../testing/calendar-test.utils'
+import type {
+  CalendarCollaborativeSource,
+  CalendarPersonalSource,
+  CalendarPreference,
+  UpdateCalendarPreferencePayload
+} from '../interfaces/calendar.interface'
+import { CalendarEventModel } from '../models/calendar-event.model'
+import { makeCollaborativeSource, makeEvent, makeMaskedEventDto, makePersonalSource, makePreferences } from '../testing/calendar-test.utils'
 import { dayKeyOfLocalDate, getFetchRange, getVisibleRange } from '../utils/calendar-date.utils'
 import { CalendarStateService } from './calendar-state.service'
 import { CalendarService } from './calendar.service'
 
-const PERSONAL: CalendarSource = { id: 'personal', scope: 'personal', name: 'Personal', canCreate: true, isManager: false }
+const PERSONAL = makePersonalSource()
+const TEAM = makeCollaborativeSource(5)
+const HIDDEN = makeCollaborativeSource(3, { preferences: makePreferences({ visibleInOverlay: false }) })
+const preferenceOf = (sourceKey: CalendarPreference['sourceKey'], overrides: Partial<CalendarPreference> = {}): CalendarPreference => ({
+  sourceKey,
+  calendarId: sourceKey === 'personal' ? null : Number(sourceKey.slice(4)),
+  ...makePreferences(),
+  ...overrides
+})
 const makeUser = (overrides: Partial<UserType> = {}): UserType => ({ id: 1, isLink: false, isGuest: false, ...overrides }) as UserType
 
 // A controllable `getEvents`: every call returns its own Subject, so the tests decide when (and in which order) responses arrive
 class FakeCalendarApi {
-  readonly calls: { from: string; to: string; response$: Subject<CalendarEventModel[]> }[] = []
-  readonly getCalendars = vi.fn(() => of([PERSONAL]))
-  readonly getEvents = vi.fn((from: string, to: string) => {
+  readonly calls: { from: string; to: string; calendarIds: string[]; response$: Subject<CalendarEventModel[]> }[] = []
+  readonly updates: { payload: UpdateCalendarPreferencePayload; response$: Subject<CalendarPreference> }[] = []
+  readonly getCalendars = vi.fn((): Observable<CalendarPersonalSource[]> => of([PERSONAL]))
+  readonly getCollaborativeSources = vi.fn((): Observable<CalendarCollaborativeSource[]> => of([]))
+  readonly getPreferences = vi.fn((): Observable<CalendarPreference[]> => of([]))
+  readonly updatePreference = vi.fn((payload: UpdateCalendarPreferencePayload) => {
+    const response$ = new Subject<CalendarPreference>()
+    this.updates.push({ payload, response$ })
+    return response$.asObservable()
+  })
+  readonly getEvents = vi.fn((from: string, to: string, calendarIds: string[]) => {
     const response$ = new Subject<CalendarEventModel[]>()
-    this.calls.push({ from, to, response$ })
+    this.calls.push({ from, to, calendarIds, response$ })
     return response$.asObservable()
   })
   readonly create = vi.fn<(...args: unknown[]) => Observable<CalendarEventModel>>()
   readonly update = vi.fn<(...args: unknown[]) => Observable<CalendarEventModel>>()
   readonly delete = vi.fn<(...args: unknown[]) => Observable<void>>()
+  readonly getCalendar = vi.fn((_id: number) => of({ id: 5 }))
+  readonly createCalendar = vi.fn((_payload: unknown): Observable<unknown> => of({ id: 8 }))
+  readonly updateCalendar = vi.fn((_id: number, _payload: unknown): Observable<unknown> => of({ id: 5 }))
+  readonly deleteCalendar = vi.fn((_id: number, _deleteNow: boolean): Observable<unknown> => of(undefined))
+  readonly leaveCalendar = vi.fn((_id: number): Observable<unknown> => of(undefined))
 
   respond(index: number, events: CalendarEventModel[]): void {
     this.calls[index].response$.next(events)
     this.calls[index].response$.complete()
+  }
+
+  acknowledge(index: number): void {
+    const { payload, response$ } = this.updates[index]
+    response$.next(preferenceOf(payload.sourceKey, payload))
+    response$.complete()
   }
 }
 
@@ -123,12 +155,13 @@ describe('CalendarStateService', () => {
       expect(state.truncated()).toBe(true)
     })
 
-    it('should not load anything for a link user or a guest', () => {
-      const state = setup(makeUser({ isGuest: true }))
-      expect(api.getEvents).not.toHaveBeenCalled()
-      expect(api.getCalendars).not.toHaveBeenCalled()
+    it('should not load anything for a link user', () => {
+      const state = setup(makeUser({ isLink: true }))
       state.refresh()
       expect(api.getEvents).not.toHaveBeenCalled()
+      expect(api.getCalendars).not.toHaveBeenCalled()
+      expect(api.getCollaborativeSources).not.toHaveBeenCalled()
+      expect(api.getPreferences).not.toHaveBeenCalled()
     })
   })
 
@@ -308,7 +341,8 @@ describe('CalendarStateService', () => {
     })
 
     it('should not request anything twice when the screen is entered while loading', () => {
-      api.getCalendars.mockReturnValue(new Subject<CalendarSource[]>() as never) // in flight, like the HTTP request
+      const calendars$ = new Subject<CalendarPersonalSource[]>()
+      api.getCalendars.mockReturnValue(calendars$) // in flight, like the HTTP request
       user = signal<UserType>(makeUser())
       TestBed.configureTestingModule({
         providers: [
@@ -318,6 +352,15 @@ describe('CalendarStateService', () => {
       })
       const state = TestBed.inject(CalendarStateService)
       state.ensureLoaded() // before the effects of the new service ran, as in the component constructor
+      TestBed.tick()
+      state.ensureLoaded()
+      // the events wait for the calendars, which tell what to list
+      expect(api.getEvents).not.toHaveBeenCalled()
+      expect(state.loading()).toBe(true)
+      expect(api.getCalendars).toHaveBeenCalledTimes(1)
+
+      calendars$.next([PERSONAL])
+      calendars$.complete()
       TestBed.tick()
       state.ensureLoaded()
       expect(api.getEvents).toHaveBeenCalledTimes(1)
@@ -427,8 +470,8 @@ describe('CalendarStateService', () => {
     })
 
     it('should drop the calendars of the previous user', () => {
-      const calendars$ = new Subject<CalendarSource[]>()
-      api.getCalendars.mockReturnValueOnce(calendars$ as never)
+      const calendars$ = new Subject<CalendarPersonalSource[]>()
+      api.getCalendars.mockReturnValueOnce(calendars$)
       const state = setup()
       user.set(makeUser({ id: 2 }))
       TestBed.tick()
@@ -565,6 +608,303 @@ describe('CalendarStateService', () => {
       TestBed.tick()
       response$.next(makeEvent({ id: 3 }))
       expect(state.events()).toEqual([])
+    })
+  })
+
+  describe('calendar sources', () => {
+    beforeEach(() => {
+      api.getCollaborativeSources.mockReturnValue(of([TEAM, HIDDEN]))
+    })
+
+    it('should load the calendars and preferences, then list only the visible ones', () => {
+      const state = setup()
+      expect(api.getCollaborativeSources).toHaveBeenCalledTimes(1)
+      expect(api.getPreferences).toHaveBeenCalledTimes(1)
+      expect(state.calendars().map((c) => c.id)).toEqual(['personal', 'cal:5', 'cal:3'])
+      expect(state.selectedSourceKeys()).toEqual(['personal', 'cal:5'])
+      expect(state.visibleSources().map((c) => c.id)).toEqual(['personal', 'cal:5'])
+      expect(api.getEvents).toHaveBeenCalledTimes(1)
+      expect(api.calls[0].calendarIds).toEqual(['personal', '5'])
+    })
+
+    it('should let the stored preferences win over those sent with the sources', () => {
+      api.getPreferences.mockReturnValue(
+        of([preferenceOf('cal:3', { colorOverride: '#00ff00' }), preferenceOf('cal:5', { includeInConflictCheck: false })])
+      )
+      const state = setup()
+      const [, team, hidden] = state.calendars()
+      expect(hidden.preferences).toEqual(makePreferences({ colorOverride: '#00ff00' }))
+      expect(team.preferences.includeInConflictCheck).toBe(false)
+      expect(api.calls[0].calendarIds).toEqual(['personal', '3', '5'])
+    })
+
+    it('should list the collaborative calendars only when the personal one is hidden', () => {
+      api.getPreferences.mockReturnValue(of([preferenceOf('personal', { visibleInOverlay: false })]))
+      setup()
+      expect(api.calls[0].calendarIds).toEqual(['5'])
+    })
+
+    it('should not ask for events when nothing is selected, until a calendar is shown again', () => {
+      api.getPreferences.mockReturnValue(
+        of([preferenceOf('personal', { visibleInOverlay: false }), preferenceOf('cal:5', { visibleInOverlay: false })])
+      )
+      const state = setup()
+      expect(state.selectedSourceKeys()).toEqual([])
+      expect(state.noSelection()).toBe(true)
+      expect(api.getEvents).not.toHaveBeenCalled()
+      expect(state.events()).toEqual([])
+      expect(state.loading()).toBe(false)
+
+      state.toggleSource('personal', true)
+      TestBed.tick()
+      expect(state.noSelection()).toBe(false)
+      expect(api.calls[0].calendarIds).toEqual(['personal'])
+    })
+
+    it('should list the collaborative calendars of a guest, who has no personal one', () => {
+      api.getCalendars.mockReturnValue(of([]))
+      const state = setup(makeUser({ isGuest: true }))
+      expect(api.getCalendars).not.toHaveBeenCalled()
+      expect(state.calendars().map((c) => c.id)).toEqual(['cal:5', 'cal:3'])
+      expect(api.calls[0].calendarIds).toEqual(['5'])
+    })
+
+    it('should not ask for events when a guest has no visible calendar', () => {
+      api.getCollaborativeSources.mockReturnValue(of([HIDDEN]))
+      const state = setup(makeUser({ isGuest: true }))
+      expect(api.getEvents).not.toHaveBeenCalled()
+      expect(state.events()).toEqual([])
+      expect(state.loading()).toBe(false)
+    })
+
+    it('should still list the personal events when the other requests fail, and retry on the next entry', () => {
+      const consoleError = vi.spyOn(console, 'error').mockImplementation(() => undefined)
+      api.getCollaborativeSources.mockReturnValueOnce(throwError(() => new Error('offline')))
+      api.getPreferences.mockReturnValueOnce(throwError(() => new Error('offline')))
+      const state = setup()
+      expect(state.sourcesError()).toBe(true)
+      expect(state.calendars()).toEqual([PERSONAL])
+      expect(api.calls[0].calendarIds).toEqual(['personal'])
+
+      state.ensureLoaded()
+      TestBed.tick()
+      expect(state.sourcesError()).toBe(false)
+      expect(api.calls[1].calendarIds).toEqual(['personal', '5'])
+      consoleError.mockRestore()
+    })
+
+    it('should reload the calendars on refresh and stop listing a removed one', () => {
+      const state = setup()
+      api.respond(0, [])
+      api.getCollaborativeSources.mockReturnValue(of([]))
+      state.refresh()
+      TestBed.tick()
+      expect(state.calendars()).toEqual([PERSONAL])
+      expect(api.calls.at(-1).calendarIds).toEqual(['personal'])
+    })
+
+    it('should map the masked events of the listing without any content', () => {
+      const state = setup()
+      api.respond(0, [new CalendarEventModel(makeMaskedEventDto({ id: 8, calendarId: 5 }))])
+      expect(state.events()[0]).toMatchObject({
+        id: 8,
+        calendarId: 5,
+        masked: true,
+        role: 0,
+        scope: 'collaborative',
+        title: '',
+        createdBy: null,
+        canEdit: false
+      })
+    })
+
+    it('should not add an event created in a hidden calendar', () => {
+      const state = setup()
+      api.respond(0, [])
+      const inJuly = { startAt: '2026-07-15T09:00:00.000Z', endAt: '2026-07-15T10:00:00.000Z' }
+      api.create.mockReturnValueOnce(of(makeEvent({ id: 3, calendarId: 3, ...inJuly })))
+      state.createEvent({ calendarId: 3, title: 'x', allDay: false, ...inJuly }).subscribe()
+      expect(state.events()).toEqual([])
+
+      api.create.mockReturnValueOnce(of(makeEvent({ id: 4, calendarId: 5, ...inJuly })))
+      state.createEvent({ calendarId: 5, title: 'y', allDay: false, ...inJuly }).subscribe()
+      expect(state.events().map((e) => e.id)).toEqual([4])
+    })
+
+    it('should drop the calendars and the cache of the previous user', () => {
+      const state = setup()
+      api.respond(0, [makeEvent({ id: 1 })])
+      api.getCollaborativeSources.mockReturnValue(of([makeCollaborativeSource(9)]))
+      user.set(makeUser({ id: 2 }))
+      TestBed.tick()
+      expect(state.calendars().map((c) => c.id)).toEqual(['personal', 'cal:9'])
+      expect(state.events()).toEqual([])
+      expect(api.calls[1].calendarIds).toEqual(['personal', '9'])
+    })
+  })
+
+  describe('preferences', () => {
+    beforeEach(() => {
+      api.getCollaborativeSources.mockReturnValue(of([TEAM, HIDDEN]))
+    })
+
+    it('should apply a toggle at once, send it and list the new selection', () => {
+      const state = setup()
+      api.respond(0, [])
+      state.toggleSource('cal:3', true)
+      TestBed.tick()
+      expect(api.updates[0].payload).toEqual({ sourceKey: 'cal:3', visibleInOverlay: true })
+      expect(state.selectedSourceKeys()).toEqual(['personal', 'cal:5', 'cal:3'])
+      expect(api.calls[1].calendarIds).toEqual(['personal', '3', '5'])
+
+      api.acknowledge(0)
+      TestBed.tick()
+      expect(state.selectedSourceKeys()).toEqual(['personal', 'cal:5', 'cal:3'])
+      expect(api.getEvents).toHaveBeenCalledTimes(2)
+    })
+
+    it('should keep one cached window per combination of calendars', () => {
+      const state = setup()
+      const both = [makeEvent({ id: 1 })]
+      api.respond(0, both)
+      state.toggleSource('cal:5', false)
+      TestBed.tick()
+      api.respond(1, [makeEvent({ id: 2 })])
+
+      state.toggleSource('cal:5', true)
+      TestBed.tick()
+      expect(api.getEvents).toHaveBeenCalledTimes(2)
+      expect(state.events()).toEqual(both)
+    })
+
+    it('should not list the events again for a preference that keeps the selection', () => {
+      const state = setup()
+      api.respond(0, [])
+      state.setPreference('cal:5', { colorOverride: '#00ff00', includeInConflictCheck: false })
+      TestBed.tick()
+      expect(state.calendars()[1].preferences).toEqual(makePreferences({ colorOverride: '#00ff00', includeInConflictCheck: false }))
+      expect(api.getEvents).toHaveBeenCalledTimes(1)
+
+      api.acknowledge(0)
+      state.setPreference('cal:5', { colorOverride: null })
+      expect(state.calendars()[1].preferences.colorOverride).toBeNull()
+    })
+
+    it('should roll back a refused change and report it to the subscriber', () => {
+      const consoleError = vi.spyOn(console, 'error').mockImplementation(() => undefined)
+      const state = setup()
+      api.respond(0, [])
+      let status: number
+      state.toggleSource('cal:5', false).subscribe({ error: (e) => (status = e.status) })
+      TestBed.tick()
+      expect(api.calls[1].calendarIds).toEqual(['personal'])
+
+      api.updates[0].response$.error({ status: 403 })
+      TestBed.tick()
+      expect(status).toBe(403)
+      expect(state.selectedSourceKeys()).toEqual(['personal', 'cal:5'])
+      // back to the previous selection, still cached
+      expect(api.getEvents).toHaveBeenCalledTimes(2)
+      consoleError.mockRestore()
+    })
+
+    it('should send the changes one after the other and keep the latest one', () => {
+      const consoleError = vi.spyOn(console, 'error').mockImplementation(() => undefined)
+      const state = setup()
+      state.toggleSource('cal:5', false)
+      state.toggleSource('cal:5', true)
+      expect(api.updates).toHaveLength(1)
+
+      api.updates[0].response$.error({ status: 500 })
+      expect(api.updates).toHaveLength(2)
+      expect(state.selectedSourceKeys()).toContain('cal:5')
+      api.acknowledge(1)
+      expect(state.selectedSourceKeys()).toContain('cal:5')
+      consoleError.mockRestore()
+    })
+
+    it('should keep a pending change over calendars reloaded meanwhile', () => {
+      const state = setup()
+      state.toggleSource('cal:5', false)
+      state.refresh()
+      expect(state.selectedSourceKeys()).toEqual(['personal'])
+    })
+
+    it('should never send the queued change of a previous user', () => {
+      const state = setup()
+      state.toggleSource('cal:5', false)
+      state.toggleSource('cal:3', true)
+      user.set(makeUser({ id: 2 }))
+      TestBed.tick()
+      expect(state.selectedSourceKeys()).toEqual(['personal', 'cal:5'])
+
+      api.acknowledge(0)
+      expect(api.updates).toHaveLength(1)
+      expect(state.selectedSourceKeys()).toEqual(['personal', 'cal:5'])
+    })
+  })
+
+  describe('calendar management', () => {
+    const loaded = () => {
+      api.getCollaborativeSources.mockReturnValue(of([TEAM]))
+      const state = setup()
+      api.respond(0, [makeEvent({ id: 1 })])
+      TestBed.tick()
+      return state
+    }
+
+    it('should read a calendar without reloading anything', () => {
+      const state = loaded()
+      state.getCalendar(5).subscribe()
+      expect(api.getCalendar).toHaveBeenCalledWith(5)
+      expect(api.getCollaborativeSources).toHaveBeenCalledTimes(1)
+    })
+
+    it.each<[string, (state: CalendarStateService) => Observable<unknown>, () => unknown]>([
+      ['create', (state: CalendarStateService) => state.createCalendar({} as never), () => api.createCalendar],
+      ['update', (state: CalendarStateService) => state.updateCalendar(5, {}), () => api.updateCalendar],
+      ['delete', (state: CalendarStateService) => state.deleteCalendar(5, true), () => api.deleteCalendar],
+      ['leave', (state: CalendarStateService) => state.leaveCalendar(5), () => api.leaveCalendar]
+    ])('should reload the calendars and the window after a %s', (_name, change, method) => {
+      const state = loaded()
+      change(state).subscribe()
+      TestBed.tick()
+      expect(method()).toHaveBeenCalledTimes(1)
+      expect(api.getCollaborativeSources).toHaveBeenCalledTimes(2)
+      // the same calendars are listed again: the window kept in memory is not reused
+      expect(api.getEvents).toHaveBeenCalledTimes(2)
+      api.respond(1, [])
+      expect(state.events()).toEqual([])
+      expect(state.loading()).toBe(false)
+    })
+
+    it('should list the events of a new calendar', () => {
+      const state = loaded()
+      api.getCollaborativeSources.mockReturnValue(of([TEAM, makeCollaborativeSource(8)]))
+      state.createCalendar({} as never).subscribe()
+      TestBed.tick()
+      expect(api.calls.at(-1)!.calendarIds).toEqual(['personal', '5', '8'])
+      expect(api.getEvents).toHaveBeenCalledTimes(2)
+    })
+
+    it('should drop the calendars answered before the change', () => {
+      const before$ = new Subject<CalendarCollaborativeSource[]>()
+      api.getCollaborativeSources.mockReturnValueOnce(before$).mockReturnValue(of([TEAM]))
+      const state = setup()
+      state.createCalendar({} as never).subscribe()
+      before$.next([])
+      before$.complete()
+      expect(state.calendars()).toEqual([PERSONAL, TEAM])
+    })
+
+    it('should reload nothing when the change is refused', () => {
+      const state = loaded()
+      api.updateCalendar.mockReturnValue(throwError(() => new Error('refused')))
+      const failed = vi.fn()
+      state.updateCalendar(5, {}).subscribe({ error: failed })
+      expect(failed).toHaveBeenCalled()
+      expect(api.getCollaborativeSources).toHaveBeenCalledTimes(1)
+      expect(api.getEvents).toHaveBeenCalledTimes(1)
     })
   })
 })

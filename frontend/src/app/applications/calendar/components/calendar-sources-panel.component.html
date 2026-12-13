@@ -1,0 +1,132 @@
+<section class="calendar-sources" [attr.aria-label]="'calendar_my_calendars' | translate: locale.language">
+  @if (showTitle()) {
+    <h3 class="calendar-sources__title" l10nTranslate>calendar_my_calendars</h3>
+  }
+
+  @if (state.sourcesError()) {
+    <div class="calendar-sources__error" role="status">
+      <svg [lucideIcon]="icons.LucideTriangleAlert" aria-hidden="true"></svg>
+      <span l10nTranslate>calendar_sources_error</span>
+      <button type="button" class="btn btn-default btn-sm" (click)="state.refresh()" l10nTranslate>Retry</button>
+    </div>
+  }
+
+  @for (group of groups(); track group.id) {
+    @if (group.labelKey) {
+      <h4 class="calendar-sources__group" [id]="idPrefix + '-' + group.id">{{ group.labelKey | translate: locale.language }}</h4>
+    }
+    <ul class="calendar-sources__list" [attr.aria-labelledby]="group.labelKey ? idPrefix + '-' + group.id : null">
+      @for (source of group.sources; track source.id) {
+        @let name = source.scope === 'personal' ? ('calendar_source_personal' | translate: locale.language) : source.name;
+        @let checkId = idPrefix + '-check-' + source.id;
+        @let paletteId = idPrefix + '-palette-' + source.id;
+        <li
+          class="calendar-source"
+          [class.calendar-source--disabled]="isDisabled(source)"
+          [attr.data-source]="source.id"
+          [style.--cal-event-color]="colorOf(source)"
+        >
+          <div class="calendar-source__row">
+            <input
+              type="checkbox"
+              class="calendar-source__check"
+              [id]="checkId"
+              [checked]="source.preferences.visibleInOverlay"
+              [disabled]="isDisabled(source)"
+              (change)="toggle(source, $event)"
+            />
+            <button
+              type="button"
+              class="calendar-source__color"
+              [attr.data-color-toggle]="source.id"
+              [attr.aria-label]="('calendar_color' | translate: locale.language) + ': ' + name"
+              [attr.title]="'calendar_color' | translate: locale.language"
+              [attr.aria-expanded]="paletteKey() === source.id"
+              [attr.aria-controls]="paletteKey() === source.id ? paletteId : null"
+              [disabled]="isDisabled(source)"
+              (click)="togglePalette(source)"
+              (keydown.escape)="closePalette($event)"
+            >
+              <span class="calendar-source__dot" aria-hidden="true"></span>
+            </button>
+            <label class="calendar-source__label" [for]="checkId" [attr.title]="name">
+              <span class="visually-hidden">{{ 'calendar_show_in_agenda' | translate: locale.language }}: </span>
+              <span class="calendar-source__name">{{ name }}</span>
+              @if (isDisabled(source)) {
+                <span class="calendar-source__badge" l10nTranslate>calendar_disabled</span>
+              } @else if (source.scope === 'collaborative') {
+                <span class="calendar-source__badge">{{ roleLabelKeys[source.role] | translate: locale.language }}</span>
+              }
+            </label>
+            @if (source.isManager && source.scope === 'collaborative') {
+              <button
+                type="button"
+                class="calendar-source__manage"
+                [attr.aria-label]="('calendar_manage' | translate: locale.language) + ': ' + name"
+                [attr.title]="'calendar_manage' | translate: locale.language"
+                (click)="manageCalendar.emit(source)"
+              >
+                <svg [lucideIcon]="icons.LucideSettings" aria-hidden="true"></svg>
+              </button>
+            } @else if (source.scope === 'collaborative' && !isDisabled(source)) {
+              <button
+                type="button"
+                class="calendar-source__manage calendar-source__leave"
+                [attr.aria-label]="('calendar_leave' | translate: locale.language) + ': ' + name"
+                [attr.title]="'calendar_leave' | translate: locale.language"
+                (click)="manageCalendar.emit(source)"
+              >
+                <svg [lucideIcon]="icons.LucideLogOut" aria-hidden="true"></svg>
+              </button>
+            }
+          </div>
+
+          @if (paletteKey() === source.id) {
+            <div class="calendar-palette" [id]="paletteId" (keydown.escape)="closePalette($event)">
+              <div
+                class="calendar-palette__swatches"
+                role="radiogroup"
+                [attr.aria-label]="('calendar_color' | translate: locale.language) + ': ' + name"
+              >
+                @for (swatch of swatches; track swatch.value) {
+                  <label class="calendar-swatch" [style.--cal-swatch]="swatch.value" [attr.title]="swatch.labelKey | translate: locale.language">
+                    <input
+                      type="radio"
+                      class="calendar-swatch__input"
+                      [name]="paletteId"
+                      [value]="swatch.value"
+                      [checked]="isChosenColor(source, swatch.value)"
+                      (change)="chooseColor(source, swatch.value)"
+                    />
+                    <span class="calendar-swatch__chip" aria-hidden="true"></span>
+                    <span class="visually-hidden">{{ swatch.labelKey | translate: locale.language }}</span>
+                  </label>
+                }
+              </div>
+              <button
+                type="button"
+                class="btn btn-default btn-sm calendar-palette__reset"
+                [disabled]="!source.preferences.colorOverride"
+                (click)="resetColor(source, $event)"
+                l10nTranslate
+              >
+                calendar_color_reset
+              </button>
+            </div>
+          }
+        </li>
+      }
+    </ul>
+  } @empty {
+    @if (!state.loading()) {
+      <p class="calendar-sources__empty" l10nTranslate>calendar_no_calendars</p>
+    }
+  }
+
+  @if (canCreateCalendar) {
+    <button type="button" class="btn btn-default btn-sm calendar-sources__create" (click)="createCalendar.emit()">
+      <svg [lucideIcon]="icons.LucidePlus" aria-hidden="true"></svg>
+      <span l10nTranslate>calendar_new_calendar</span>
+    </button>
+  }
+</section>

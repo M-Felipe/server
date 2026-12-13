@@ -1,10 +1,11 @@
-import { Component, computed, inject } from '@angular/core'
+import { Component, computed, DestroyRef, inject, signal } from '@angular/core'
 import { toSignal } from '@angular/core/rxjs-interop'
 import {
   LucideChevronLeft,
   LucideChevronRight,
   LucideCircleAlert,
   LucideDynamicIcon,
+  LucidePanelLeft,
   LucidePlus,
   LucideRotateCw,
   LucideTriangleAlert
@@ -16,24 +17,29 @@ import { AutoResizeDirective } from '../../../common/directives/auto-resize.dire
 import { LayoutService } from '../../../layout/layout.service'
 import { NavbarSearchService } from '../../../layout/navbar/services/navbar-search.service'
 import {
+  CALENDAR_COMPACT_QUERY,
   CALENDAR_ICON,
   CALENDAR_MAX_LIST_RESULTS,
   CALENDAR_PATH,
-  CALENDAR_PERSONAL_ID,
+  CALENDAR_STORAGE_KEY,
   CALENDAR_TITLE,
   CALENDAR_VIEW_MODE
 } from '../calendar.constants'
-import type { CalendarDayKey, CalendarSlotSelection } from '../interfaces/calendar.interface'
+import type { CalendarDayKey, CalendarSlotSelection, CalendarSource } from '../interfaces/calendar.interface'
 import type { CalendarEventModel } from '../models/calendar-event.model'
 import { CalendarStateService } from '../services/calendar-state.service'
 import { capitalizeFirst, dayKeyOfLocalDate, formatMonthYear, formatWeekRange, getVisibleRange } from '../utils/calendar-date.utils'
+import { getCreatableSources } from '../utils/calendar-source.utils'
 import { filterCalendarEvents, resolveIntlLocale } from '../utils/calendar-view.utils'
 import { CalendarListViewComponent } from './calendar-list-view.component'
 import { CalendarMonthViewComponent } from './calendar-month-view.component'
+import { CalendarSourcesPanelComponent } from './calendar-sources-panel.component'
 import { CalendarWeekViewComponent } from './calendar-week-view.component'
 import { CalendarDayEventsDialogComponent } from './dialogs/calendar-day-events-dialog.component'
 import { CalendarEventDeleteDialogComponent } from './dialogs/calendar-event-delete-dialog.component'
 import { CalendarEventDialogComponent } from './dialogs/calendar-event-dialog.component'
+import { CalendarManageDialogComponent } from './dialogs/calendar-manage-dialog.component'
+import { CalendarSourcesDialogComponent } from './dialogs/calendar-sources-dialog.component'
 
 @Component({
   selector: 'app-calendar',
@@ -41,6 +47,7 @@ import { CalendarEventDialogComponent } from './dialogs/calendar-event-dialog.co
     AutoResizeDirective,
     CalendarListViewComponent,
     CalendarMonthViewComponent,
+    CalendarSourcesPanelComponent,
     CalendarWeekViewComponent,
     L10nTranslateDirective,
     L10nTranslatePipe,
@@ -58,6 +65,7 @@ export class CalendarComponent {
     LucideChevronLeft,
     LucideChevronRight,
     LucideCircleAlert,
+    LucidePanelLeft,
     LucidePlus,
     LucideRotateCw,
     LucideTriangleAlert
@@ -70,11 +78,13 @@ export class CalendarComponent {
     initialValue: this.locale.language
   })
 
-  protected readonly canCreate = computed(() => {
-    const calendars = this.state.calendars()
-    const personal = calendars.find((c) => c.id === CALENDAR_PERSONAL_ID) ?? calendars[0]
-    return personal?.canCreate === true
-  })
+  private readonly compactMedia = typeof window !== 'undefined' && window.matchMedia ? window.matchMedia(CALENDAR_COMPACT_QUERY) : null
+  protected readonly isCompact = signal(this.compactMedia?.matches ?? false)
+  // Side column of wide screens, open unless the user collapsed it
+  protected readonly panelOpen = signal(this.readPanelOpen())
+
+  // Any calendar the user can write to, even hidden: the event dialog lets them pick it
+  protected readonly canCreate = computed(() => getCreatableSources(this.state.calendars()).length > 0)
 
   protected readonly periodTitle = computed(() => {
     const intlLocale = resolveIntlLocale(this.language())
@@ -100,6 +110,41 @@ export class CalendarComponent {
     this.layout.setBreadcrumbNav({ url: `/${CALENDAR_PATH.BASE}/${CALENDAR_TITLE}`, translating: true, sameLink: true })
     // The state outlives the screen: load again what is missing (e.g. a request that failed)
     this.state.ensureLoaded()
+
+    if (this.compactMedia) {
+      const listener = (event: MediaQueryListEvent) => this.isCompact.set(event.matches)
+      this.compactMedia.addEventListener('change', listener)
+      inject(DestroyRef).onDestroy(() => this.compactMedia.removeEventListener('change', listener))
+    }
+  }
+
+  /* A dialog on narrow screens, the side column otherwise */
+  toggleSourcesPanel() {
+    if (this.isCompact()) {
+      this.layout.openDialog(CalendarSourcesDialogComponent, 'sm', {
+        initialState: {
+          createCalendar: () => this.onNewCalendar(),
+          manageCalendar: (source: CalendarSource) => this.onManageCalendar(source)
+        }
+      })
+      return
+    }
+    this.panelOpen.update((open) => !open)
+    try {
+      localStorage.setItem(CALENDAR_STORAGE_KEY.SOURCES_PANEL, this.panelOpen() ? 'open' : 'closed')
+    } catch {
+      // storage unavailable (private mode, quota): the preference is simply not persisted
+    }
+  }
+
+  onNewCalendar() {
+    this.layout.openDialog(CalendarManageDialogComponent, 'lg')
+  }
+
+  // Settings for a manager, leave for the other members
+  onManageCalendar(source: CalendarSource) {
+    if (source.scope !== 'collaborative') return
+    this.layout.openDialog(CalendarManageDialogComponent, 'lg', { initialState: { source } })
   }
 
   openCreateDialog(day: CalendarDayKey | null = null, time: string | null = null, allDay = false) {
@@ -135,6 +180,14 @@ export class CalendarComponent {
     this.layout.openDialog(CalendarDayEventsDialogComponent, 'md', {
       initialState: { day, canCreate: this.canCreate() }
     })
+  }
+
+  private readPanelOpen(): boolean {
+    try {
+      return localStorage.getItem(CALENDAR_STORAGE_KEY.SOURCES_PANEL) !== 'closed'
+    } catch {
+      return true
+    }
   }
 
   /* `null` (today, next full hour) while the current period is displayed, otherwise the 1st day of the displayed period */

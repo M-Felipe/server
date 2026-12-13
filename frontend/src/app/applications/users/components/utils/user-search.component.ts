@@ -73,6 +73,8 @@ export class UserSearchComponent implements OnInit {
   readonly searchFunction = input<((search: string) => any) | null>(null)
   readonly editFunction = input<((member: MemberModel) => void) | null>(null)
   readonly customPlaceholder = input<string>()
+  // Accessible name of the search field, when no visible label goes with it
+  readonly inputLabel = input<string | null>(null)
   readonly rowBackgroundClass = input('bg-theme')
   protected readonly locale = inject<L10nLocale>(L10N_LOCALE)
   protected readonly MEMBER_TYPE = MEMBER_TYPE

@@ -5,11 +5,12 @@ import { BehaviorSubject } from 'rxjs'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { LayoutService } from '../../../layout/layout.service'
 import { NavbarSearchService } from '../../../layout/navbar/services/navbar-search.service'
+import { UserService } from '../../users/user.service'
 import { CALENDAR_ICON, CALENDAR_PATH, CALENDAR_TITLE, CALENDAR_VIEW_MODE } from '../calendar.constants'
 import type { CalendarSource, CalendarViewMode } from '../interfaces/calendar.interface'
 import type { CalendarEventModel } from '../models/calendar-event.model'
 import { CalendarStateService } from '../services/calendar-state.service'
-import { makeEvent, withTimeZone } from '../testing/calendar-test.utils'
+import { makeCollaborativeSource, makeEvent, makePersonalSource, makePreferences, withTimeZone } from '../testing/calendar-test.utils'
 import { CalendarComponent } from './calendar.component'
 import { CalendarDayEventsDialogComponent } from './dialogs/calendar-day-events-dialog.component'
 import { CalendarEventDeleteDialogComponent } from './dialogs/calendar-event-delete-dialog.component'
@@ -28,7 +29,7 @@ const l10nProviders = () =>
 function createMockState() {
   const viewMode = signal<CalendarViewMode>(CALENDAR_VIEW_MODE.MONTH)
   const anchorDate = signal(new Date(2026, 2, 10))
-  const calendars = signal<CalendarSource[]>([{ id: 'personal', scope: 'personal', name: 'Personal', canCreate: true, isManager: true }])
+  const calendars = signal<CalendarSource[]>([makePersonalSource({ canCreate: true, isManager: true })])
   const events = signal<CalendarEventModel[]>([])
   const loading = signal(false)
   const error = signal<string | null>(null)
@@ -42,6 +43,9 @@ function createMockState() {
     loading,
     error,
     truncated,
+    noSelection: signal(false),
+    sourcesError: signal(false),
+    setPreference: vi.fn(),
     setView: vi.fn((mode: CalendarViewMode) => viewMode.set(mode)),
     today: vi.fn(),
     previous: vi.fn(),
@@ -79,6 +83,7 @@ describe('CalendarComponent & views', () => {
   function setupCalendar(): ComponentFixture<CalendarComponent> {
     TestBed.configureTestingModule({
       providers: [
+        { provide: UserService, useValue: { userHavePermission: () => false } },
         l10nProviders(),
         { provide: CalendarStateService, useValue: state },
         { provide: LayoutService, useValue: layout },
@@ -143,12 +148,43 @@ describe('CalendarComponent & views', () => {
       host.querySelector<HTMLElement>('[data-day-key="2026-03-10"]')?.click()
       expect(layout.openDialog).not.toHaveBeenCalled()
 
-      state.calendars.set([{ id: 'personal', scope: 'personal', name: 'Personal', canCreate: true, isManager: true }])
+      state.calendars.set([makePersonalSource({ canCreate: true, isManager: true })])
       fixture.detectChanges()
       expect(newBtn.disabled).toBe(false)
       newBtn.click()
       expect(layout.openDialog).toHaveBeenCalledWith(CalendarEventDialogComponent, 'md', {
         initialState: { day: '2026-03-01', event: null }
+      })
+    })
+
+    it('should allow creating as soon as any calendar is writable, the hidden ones included', () => {
+      state.calendars.set([
+        makePersonalSource({ canCreate: false }),
+        makeCollaborativeSource(3, { preferences: makePreferences({ visibleInOverlay: false }) })
+      ])
+      const host = setupCalendar().nativeElement as HTMLElement
+      expect(host.querySelector<HTMLButtonElement>('.calendar-toolbar > button')!.disabled).toBe(false)
+      host.querySelector<HTMLElement>('[data-day-key="2026-03-10"]')!.click()
+      // the dialog picks the default calendar itself
+      expect(layout.openDialog).toHaveBeenCalledWith(CalendarEventDialogComponent, 'md', {
+        initialState: { day: '2026-03-10', event: null }
+      })
+    })
+
+    it('should offer no creation at all when every calendar is read only', () => {
+      state.calendars.set([makePersonalSource({ canCreate: false }), makeCollaborativeSource(3, { canCreate: false })])
+      state.events.set(
+        Array.from({ length: 4 }, (_, i) => makeEvent({ id: i + 1, startAt: '2026-03-10T12:00:00.000Z', endAt: '2026-03-10T13:00:00.000Z' }))
+      )
+      const host = setupCalendar().nativeElement as HTMLElement
+      expect(host.querySelector<HTMLButtonElement>('.calendar-toolbar > button')!.disabled).toBe(true)
+      host.querySelector<HTMLElement>('[data-day-key="2026-03-11"]')!.click()
+      expect(layout.openDialog).not.toHaveBeenCalled()
+
+      // the "+N" dialog follows the same rule
+      host.querySelector<HTMLButtonElement>('.calendar-cell__more')!.click()
+      expect(layout.openDialog).toHaveBeenCalledWith(CalendarDayEventsDialogComponent, 'md', {
+        initialState: { day: '2026-03-10', canCreate: false }
       })
     })
 
@@ -359,7 +395,7 @@ describe('CalendarComponent & views', () => {
       const host = fixture.nativeElement as HTMLElement
       expect(host.querySelector('.calendar-empty button')).not.toBeNull()
 
-      state.calendars.set([{ id: 'personal', scope: 'personal', name: 'Personal', canCreate: false, isManager: false }])
+      state.calendars.set([makePersonalSource({ canCreate: false, isManager: false })])
       fixture.detectChanges()
       expect(host.querySelector('.calendar-empty button')).toBeNull()
     })
@@ -534,7 +570,7 @@ describe('CalendarComponent & views', () => {
 
       // Respects read-only permission
       layout.openDialog.mockClear()
-      state.calendars.set([{ id: 'personal', scope: 'personal', name: 'Personal', canCreate: false, isManager: false }])
+      state.calendars.set([makePersonalSource({ canCreate: false, isManager: false })])
       fixture.detectChanges()
       slot.click()
       expect(layout.openDialog).not.toHaveBeenCalled()

@@ -1,11 +1,13 @@
 import { Component, computed, DestroyRef, ElementRef, inject, input, output, signal } from '@angular/core'
 import { toSignal } from '@angular/core/rxjs-interop'
+import { LucideDynamicIcon, LucideLock } from '@lucide/angular'
 import { L10N_LOCALE, L10nLocale, L10nTranslatePipe, L10nTranslationService } from 'angular-l10n'
 import { map } from 'rxjs'
 import { CALENDAR_DAYS_PER_WEEK, CALENDAR_GRID_DAYS } from '../calendar.constants'
-import type { CalendarDayKey } from '../interfaces/calendar.interface'
+import type { CalendarDayKey, CalendarSource } from '../interfaces/calendar.interface'
 import type { CalendarEventModel } from '../models/calendar-event.model'
 import { dayKeyOfLocalDate, formatWeekdayShort, getMonthGrid } from '../utils/calendar-date.utils'
+import { injectEventAppearance } from '../utils/calendar-source.utils'
 import {
   buildMonthWeeks,
   CALENDAR_DESKTOP_MAX_CHIPS,
@@ -16,19 +18,22 @@ import {
 
 @Component({
   selector: 'app-calendar-month-view',
-  imports: [L10nTranslatePipe],
+  imports: [L10nTranslatePipe, LucideDynamicIcon],
   templateUrl: './calendar-month-view.component.html'
 })
 export class CalendarMonthViewComponent {
   readonly anchorDate = input.required<Date>()
   readonly events = input.required<readonly CalendarEventModel[]>()
   readonly canCreate = input(false)
+  readonly sources = input<readonly CalendarSource[]>([])
 
   readonly dayClick = output<CalendarDayKey>()
   readonly eventClick = output<CalendarEventModel>()
   readonly moreClick = output<CalendarDayKey>()
 
   protected readonly locale = inject<L10nLocale>(L10N_LOCALE)
+  protected readonly icons = { LucideLock }
+  protected readonly appearance = injectEventAppearance(() => this.sources())
   private readonly hostRef = inject<ElementRef<HTMLElement>>(ElementRef)
   private readonly destroyRef = inject(DestroyRef)
   private readonly translation = inject(L10nTranslationService)

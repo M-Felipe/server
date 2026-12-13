@@ -34,6 +34,40 @@
       </div>
 
       <div class="col-12">
+        @if (event) {
+          <!-- An event cannot be moved to another calendar -->
+          @let tag = describeCalendar(event.calendarId, event);
+          <div role="group" aria-labelledby="calendar-event-calendar-label">
+            <div id="calendar-event-calendar-label" class="form-label" l10nTranslate>calendar_field</div>
+            <span class="calendar-event-calendar badge border text-body fw-normal d-inline-flex align-items-center gap-2 mw-100">
+              <span class="calendar-event-dot d-inline-block flex-shrink-0 rounded-circle p-1" [style.background-color]="tag.color" aria-hidden="true"></span>
+              <span class="text-truncate">{{ tag.name ?? ('calendar_source_personal' | translate:locale.language) }}</span>
+            </span>
+          </div>
+        } @else {
+          @let selected = selectedSource;
+          @let isHidden = selected && !selected.preferences.visibleInOverlay;
+          <label class="form-label" for="calendar-event-calendar" l10nTranslate>calendar_field</label>
+          <div class="input-group">
+            <span class="input-group-text" aria-hidden="true">
+              <span class="calendar-event-dot d-inline-block rounded-circle p-1" [style.background-color]="selected ? sourceColor(selected) : null"></span>
+            </span>
+            <select id="calendar-event-calendar"
+                    formControlName="calendarId"
+                    class="form-select"
+                    [attr.aria-describedby]="isHidden ? 'calendar-event-calendar-hint' : null">
+              @for (source of creatableSources(); track source.id) {
+                <option [ngValue]="source.calendarId">{{ source.scope === 'personal' ? ('calendar_source_personal' | translate:locale.language) : source.name }}{{ source.preferences.visibleInOverlay ? '' : ' (' + ('calendar_hidden' | translate:locale.language) + ')' }}</option>
+              }
+            </select>
+          </div>
+          @if (isHidden) {
+            <div id="calendar-event-calendar-hint" class="form-text" l10nTranslate>calendar_hidden_hint</div>
+          }
+        }
+      </div>
+
+      <div class="col-12">
         <div class="form-check form-switch">
           <input id="calendar-event-all-day"
                  class="form-check-input"
@@ -207,13 +241,28 @@
 
     <!-- Always rendered: a live region only announces what is inserted into it -->
     <div class="calendar-event-conflicts" role="status" aria-live="polite">
-      @if (conflicts().length) {
-        <div class="alert alert-warning mt-3 mb-0">
-          <div class="fw-bold" l10nTranslate>calendar_conflict_title</div>
+      @if (blocked() || conflicts().length) {
+        <div id="calendar-event-conflicts-card" class="alert mt-3 mb-0" [class.alert-danger]="blocked()" [class.alert-warning]="!blocked()">
+          <div class="fw-bold text-break">
+            @if (!blocked()) {
+              <span l10nTranslate>calendar_conflict_title</span>
+            } @else if (blockedBy()) {
+              <span>{{ 'calendar_conflict_blocked_in' | translate:locale.language:{ calendar: blockedBy() } }}</span>
+            } @else {
+              <span l10nTranslate>calendar_conflict_blocked</span>
+            }
+          </div>
           <ul class="list-unstyled mb-0">
             @for (item of conflicts(); track item.id) {
               <li class="mt-2 text-break">
                 <div>{{ item.title || ('calendar_busy' | translate:locale.language) }}</div>
+                <div class="small d-flex align-items-center gap-1">
+                  @if (blocked() && item.calendar.blocking) {
+                    <span class="fw-bold" l10nTranslate>calendar_blocked_by</span>
+                  }
+                  <span class="calendar-event-dot d-inline-block flex-shrink-0 rounded-circle p-1" [style.background-color]="item.calendar.color" aria-hidden="true"></span>
+                  <span class="text-break">{{ item.calendar.name ?? ('calendar_source_personal' | translate:locale.language) }}</span>
+                </div>
                 <div class="small">
                   <span>{{ item.period }}</span>
                   @if (item.allDay) {
@@ -238,11 +287,12 @@
   <button (click)="layout.closeDialog()" class="btn btn-secondary ms-auto" data-dismiss="modal" type="button" l10nTranslate>Cancel</button>
   <button form="calendar-event-form"
           [disabled]="!canSubmit()"
+          [attr.aria-describedby]="blocked() ? 'calendar-event-conflicts-card' : null"
           class="btn btn-primary d-inline-flex align-items-center gap-2"
           type="submit">
     @if (submitting()) {
       <span class="spinner-border spinner-border-sm" aria-hidden="true"></span>
     }
-    <span l10nTranslate>{{ conflicts().length ? 'calendar_save_anyway' : isEdit ? 'Save' : 'calendar_create_event' }}</span>
+    <span l10nTranslate>{{ conflicts().length && !blocked() ? 'calendar_save_anyway' : isEdit ? 'Save' : 'calendar_create_event' }}</span>
   </button>
 </div>

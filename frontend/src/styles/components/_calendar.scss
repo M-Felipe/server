@@ -14,9 +14,9 @@
   $chip-allday-hover-bg,
   $chip-allday-border,
   $chip-allday-fg,
-  $chip-timed-bg,
   $chip-timed-hover-bg,
   $chip-dot,
+  $event-color-share,
   $card-shadow,
   $card-hover-shadow,
   $empty-bg,
@@ -28,7 +28,9 @@
   $warning-fg
 ) {
   app-calendar,
-  app-calendar-day-events-dialog {
+  app-calendar-day-events-dialog,
+  app-calendar-sources-dialog,
+  app-calendar-manage-dialog {
     --cal-surface: #{$surface};
     --cal-surface-muted: #{$surface-muted};
     --cal-surface-outside: #{$surface-outside};
@@ -44,9 +46,9 @@
     --cal-chip-allday-hover-bg: #{$chip-allday-hover-bg};
     --cal-chip-allday-border: #{$chip-allday-border};
     --cal-chip-allday-fg: #{$chip-allday-fg};
-    --cal-chip-timed-bg: #{$chip-timed-bg};
     --cal-chip-timed-hover-bg: #{$chip-timed-hover-bg};
     --cal-chip-dot: #{$chip-dot};
+    --cal-event-color-share: #{$event-color-share};
     --cal-card-shadow: #{$card-shadow};
     --cal-card-hover-shadow: #{$card-hover-shadow};
     --cal-empty-bg: #{$empty-bg};
@@ -87,8 +89,30 @@ app-calendar {
     }
   }
 
+  .calendar-layout {
+    display: flex;
+    align-items: stretch;
+    min-width: 0;
+  }
+
+  /* As tall as the viewport next to it, and scrolls on its own */
+  .calendar-side {
+    position: relative;
+    flex: 0 0 15rem;
+    border-right: 1px solid var(--cal-border);
+  }
+
+  .calendar-side__scroll {
+    position: absolute;
+    inset: 0;
+    overflow-y: auto;
+    padding: 0.55rem 0.5rem;
+    scrollbar-width: thin;
+  }
+
   .calendar-viewport {
     display: flex;
+    flex: 1 1 0;
     flex-direction: column;
     width: 100%;
     min-width: 0;
@@ -308,40 +332,42 @@ app-calendar {
     text-align: left;
     appearance: none;
     cursor: pointer;
-    transition: background-color 0.14s ease, border-color 0.14s ease;
+    transition:
+      background-color 0.14s ease,
+      border-color 0.14s ease;
 
     &--all-day {
-      background: var(--cal-chip-allday-bg);
-      border-color: var(--cal-chip-allday-border);
-      color: var(--cal-chip-allday-fg);
+      background: color-mix(in srgb, var(--cal-accent) 18%, transparent);
+      border-color: color-mix(in srgb, var(--cal-accent) 45%, transparent);
+      color: var(--cal-text);
       font-weight: 600;
 
       &:hover:not(.calendar-chip--readonly),
       &:focus-visible {
-        background: var(--cal-chip-allday-hover-bg);
+        background: color-mix(in srgb, var(--cal-accent) 28%, transparent);
       }
     }
 
     &--timed {
-      background: var(--cal-chip-timed-bg);
+      background: color-mix(in srgb, var(--cal-accent) 7%, transparent);
       color: var(--cal-text);
 
       &:hover:not(.calendar-chip--readonly),
       &:focus-visible {
-        background: var(--cal-chip-timed-hover-bg);
+        background: color-mix(in srgb, var(--cal-accent) 16%, transparent);
       }
     }
 
     &--continues-before {
       border-top-left-radius: 2px;
       border-bottom-left-radius: 2px;
-      border-left: 2px solid $primary;
+      border-left: 2px solid var(--cal-accent);
     }
 
     &--continues-after {
       border-top-right-radius: 2px;
       border-bottom-right-radius: 2px;
-      border-right: 2px solid $primary;
+      border-right: 2px solid var(--cal-accent);
     }
 
     &--readonly {
@@ -359,7 +385,7 @@ app-calendar {
     height: 0.38rem;
     flex: 0 0 auto;
     border-radius: 50%;
-    background: var(--cal-chip-dot);
+    background: var(--cal-accent);
   }
 
   .calendar-chip__arrow {
@@ -692,10 +718,10 @@ app-calendar {
     align-items: flex-start;
     justify-content: flex-start;
     gap: 0.08rem;
-    border: 1px solid var(--cal-chip-allday-border);
-    border-left: 3px solid var(--cal-chip-dot);
+    border: 1px solid color-mix(in srgb, var(--cal-accent) 45%, transparent);
+    border-left: 3px solid var(--cal-accent);
     border-radius: $border-radius-base;
-    background: linear-gradient(var(--cal-chip-allday-bg), var(--cal-chip-allday-bg)), var(--cal-surface);
+    background: color-mix(in srgb, var(--cal-accent) 18%, var(--cal-surface));
     color: var(--cal-text);
     font-size: $font-size-2xs;
     line-height: 1.2;
@@ -705,12 +731,14 @@ app-calendar {
     pointer-events: auto;
     cursor: pointer;
     box-shadow: 0 1px 2px var(--cal-card-shadow);
-    transition: background 0.14s ease, box-shadow 0.14s ease;
+    transition:
+      background 0.14s ease,
+      box-shadow 0.14s ease;
 
     &:hover:not(.calendar-week-event--readonly),
     &:focus-visible {
       z-index: 4;
-      background: linear-gradient(var(--cal-chip-allday-hover-bg), var(--cal-chip-allday-hover-bg)), var(--cal-surface);
+      background: color-mix(in srgb, var(--cal-accent) 28%, var(--cal-surface));
       box-shadow: 0 2px 6px var(--cal-card-hover-shadow);
     }
 
@@ -820,7 +848,10 @@ app-calendar {
     background: var(--cal-surface);
     color: var(--cal-text);
     box-shadow: 0 2px 6px var(--cal-card-shadow);
-    transition: background-color 0.15s ease, border-color 0.15s ease, box-shadow 0.15s ease;
+    transition:
+      background-color 0.15s ease,
+      border-color 0.15s ease,
+      box-shadow 0.15s ease;
 
     &--interactive {
       cursor: pointer;
@@ -840,12 +871,11 @@ app-calendar {
     bottom: 0.4rem;
     width: 3px;
     border-radius: 0 3px 3px 0;
-    background: var(--cal-chip-dot);
+    background: var(--cal-accent);
   }
 
   .calendar-event-card--all-day .calendar-event-card__accent {
-    background: $primary;
-    width: 4px;
+    width: 5px;
   }
 
   .calendar-event-card__time-col {
@@ -1114,6 +1144,7 @@ app-calendar {
         max-width: none;
       }
 
+      .calendar-toolbar__sources,
       .calendar-toolbar__period + .btn,
       .calendar-toolbar__view {
         order: 2;
@@ -1235,7 +1266,9 @@ app-calendar-day-events-dialog {
     border-radius: $nav-pills-border-radius;
     background: var(--cal-surface);
     color: var(--cal-text);
-    transition: background-color 0.14s ease, border-color 0.14s ease;
+    transition:
+      background-color 0.14s ease,
+      border-color 0.14s ease;
 
     &--interactive {
       cursor: pointer;
@@ -1254,12 +1287,11 @@ app-calendar-day-events-dialog {
     bottom: 0.35rem;
     width: 3px;
     border-radius: 0 3px 3px 0;
-    background: var(--cal-chip-dot);
+    background: var(--cal-accent);
   }
 
   .calendar-day-dialog__item--all-day .calendar-day-dialog__accent {
-    background: $primary;
-    width: 4px;
+    width: 5px;
   }
 
   .calendar-day-dialog__main {
@@ -1314,5 +1346,374 @@ app-calendar-day-events-dialog {
     text-align: center;
     font-size: $font-size-sm;
     color: var(--cal-muted);
+  }
+}
+
+/* Color of the calendar of an event (or of a calendar of the panel), slightly toned towards the text so that any color stays visible */
+app-calendar,
+app-calendar-day-events-dialog,
+app-calendar-sources-dialog {
+  .calendar-chip,
+  .calendar-week-event,
+  .calendar-event-card,
+  .calendar-day-dialog__item,
+  .calendar-source {
+    --cal-accent: color-mix(in srgb, var(--cal-event-color, var(--cal-chip-dot)) var(--cal-event-color-share), var(--cal-text));
+  }
+
+  .calendar-lock {
+    flex: 0 0 auto;
+    font-size: 0.85em;
+    vertical-align: -0.08em;
+  }
+
+  /* Free/busy slot: hatched and dashed, so that it is told apart without relying on the color */
+  .calendar-chip.calendar-chip--masked,
+  .calendar-week-event.calendar-week-event--masked,
+  .calendar-event-card.calendar-event-card--masked,
+  .calendar-day-dialog__item.calendar-day-dialog__item--masked {
+    cursor: default;
+    border: 1px dashed color-mix(in srgb, var(--cal-accent) 60%, transparent);
+    background:
+      repeating-linear-gradient(-45deg, color-mix(in srgb, var(--cal-accent) 16%, transparent) 0 4px, transparent 4px 8px), var(--cal-surface);
+    color: var(--cal-text);
+  }
+
+  .calendar-source-tag__dot {
+    width: 0.5rem;
+    height: 0.5rem;
+    flex: 0 0 auto;
+    border-radius: 50%;
+    background: var(--cal-accent);
+  }
+}
+
+/* "My calendars": side column of the screen, or dialog on narrow screens */
+app-calendar,
+app-calendar-sources-dialog {
+  .calendar-sources {
+    display: flex;
+    flex-direction: column;
+    gap: 0.4rem;
+    min-width: 0;
+    color: var(--cal-text);
+  }
+
+  .calendar-sources__title {
+    margin: 0;
+    font-size: $font-size-sm;
+    font-weight: 600;
+  }
+
+  .calendar-sources__group {
+    margin: 0.45rem 0 0;
+    font-size: $font-size-2xs;
+    font-weight: 700;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+    color: var(--cal-muted);
+  }
+
+  .calendar-sources__list {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  .calendar-sources__error {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.35rem;
+    padding: 0.4rem 0.5rem;
+    border: 1px solid var(--cal-warning-border);
+    border-radius: $border-radius-base;
+    background: var(--cal-warning-bg);
+    color: var(--cal-warning-fg);
+    font-size: $font-size-xs;
+  }
+
+  .calendar-sources__empty {
+    margin: 0;
+    font-size: $font-size-xs;
+    color: var(--cal-muted);
+  }
+
+  .calendar-sources__create {
+    display: inline-flex;
+    align-items: center;
+    align-self: flex-start;
+    gap: 0.3rem;
+    margin-top: 0.35rem;
+  }
+
+  .calendar-source__row {
+    display: flex;
+    align-items: center;
+    gap: 0.25rem;
+    min-height: 2rem;
+    padding: 0 0.15rem;
+    border-radius: $border-radius-base;
+
+    &:hover {
+      background: var(--cal-surface-hover);
+    }
+  }
+
+  .calendar-source__check {
+    width: 1rem;
+    height: 1rem;
+    flex: 0 0 auto;
+    margin: 0;
+    accent-color: var(--cal-accent);
+    cursor: pointer;
+
+    &:disabled {
+      cursor: not-allowed;
+    }
+  }
+
+  .calendar-source__color,
+  .calendar-source__manage {
+    width: 1.6rem;
+    height: 1.6rem;
+    flex: 0 0 auto;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    padding: 0;
+    border: 0;
+    border-radius: $border-radius-base;
+    background: transparent;
+    color: var(--cal-muted);
+    cursor: pointer;
+
+    &:hover:not(:disabled),
+    &[aria-expanded='true'] {
+      background: var(--cal-chip-timed-hover-bg);
+      color: var(--cal-text);
+    }
+
+    &:disabled {
+      cursor: not-allowed;
+    }
+  }
+
+  .calendar-source__dot {
+    width: 0.75rem;
+    height: 0.75rem;
+    border-radius: 50%;
+    background: var(--cal-accent);
+  }
+
+  .calendar-source__label {
+    flex: 1 1 auto;
+    min-width: 0;
+    display: flex;
+    align-items: center;
+    gap: 0.35rem;
+    margin: 0;
+    padding: 0.3rem 0;
+    font-size: $font-size-sm;
+    cursor: pointer;
+  }
+
+  .calendar-source__name {
+    flex: 1 1 auto;
+    min-width: 0;
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+  }
+
+  .calendar-source__badge {
+    flex: 0 0 auto;
+    padding: 0.08rem 0.35rem;
+    border: 1px solid var(--cal-border);
+    border-radius: 999px;
+    font-size: $font-size-2xs;
+    line-height: 1.2;
+    color: var(--cal-muted);
+  }
+
+  .calendar-source--disabled .calendar-source__label {
+    color: var(--cal-muted);
+    cursor: default;
+  }
+
+  .calendar-palette {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 0.4rem;
+    margin: 0.15rem 0 0.35rem;
+    padding: 0.5rem;
+    border: 1px solid var(--cal-border);
+    border-radius: $border-radius-base;
+    background: var(--cal-surface);
+  }
+
+  .calendar-source__check,
+  .calendar-source__color,
+  .calendar-source__manage {
+    &:focus-visible {
+      outline: 2px solid rgba($primary, 0.55);
+      outline-offset: 1px;
+    }
+  }
+}
+
+/* Color swatches: panel of the calendars and management dialog */
+app-calendar,
+app-calendar-sources-dialog,
+app-calendar-manage-dialog {
+  .calendar-palette__swatches {
+    display: grid;
+    grid-template-columns: repeat(5, 1.75rem);
+    gap: 0.3rem;
+  }
+
+  .calendar-swatch {
+    position: relative;
+    width: 1.75rem;
+    height: 1.75rem;
+    display: inline-flex;
+    margin: 0;
+    cursor: pointer;
+  }
+
+  /* The native radio stays clickable and focusable, the chip is what is seen */
+  .calendar-swatch__input {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    margin: 0;
+    opacity: 0;
+    cursor: pointer;
+  }
+
+  .calendar-swatch__chip {
+    width: 100%;
+    height: 100%;
+    border: 2px solid var(--cal-surface);
+    border-radius: 50%;
+    background: var(--cal-swatch);
+    pointer-events: none;
+  }
+
+  .calendar-swatch__input:checked + .calendar-swatch__chip {
+    box-shadow: 0 0 0 2px var(--cal-text);
+  }
+
+  .calendar-swatch__input:focus-visible + .calendar-swatch__chip {
+    outline: 2px solid $primary;
+    outline-offset: 3px;
+  }
+}
+
+app-calendar {
+  /* Narrow cells next to the side column: the title matters more than the time */
+  @media (max-width: 1399.98px) {
+    .calendar-side ~ .calendar-viewport .calendar-chip__time {
+      display: none;
+    }
+  }
+
+  .calendar-toolbar .calendar-toolbar__sources {
+    width: auto;
+    min-width: $app-top-menu-action-min-width;
+    padding-inline: 0.55rem;
+    gap: 0.3rem;
+  }
+
+  /* The toolbar of a tablet has a single row: icon only */
+  @media (min-width: 576px) and (max-width: 991.98px) {
+    .calendar-toolbar__sources-label {
+      display: none;
+    }
+  }
+}
+
+app-calendar-sources-dialog {
+  /* Touch targets */
+  .calendar-source__row {
+    min-height: 2.75rem;
+  }
+
+  .calendar-source__color,
+  .calendar-source__manage {
+    width: 2.25rem;
+    height: 2.25rem;
+  }
+
+  .calendar-palette__swatches {
+    grid-template-columns: repeat(5, 2.25rem);
+  }
+
+  .calendar-swatch {
+    width: 2.25rem;
+    height: 2.25rem;
+  }
+}
+
+app-calendar-manage-dialog {
+  .calendar-manage__loading {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.55rem;
+    min-height: 10rem;
+  }
+
+  /* The header, the tabs and the footer stay in view */
+  .calendar-manage__content {
+    max-height: calc(100vh - 17rem);
+    min-height: 12rem;
+    overflow-x: hidden;
+    overflow-y: auto;
+    align-content: flex-start;
+  }
+
+  .calendar-palette__swatches {
+    grid-template-columns: repeat(auto-fill, 2.25rem);
+  }
+
+  .calendar-swatch {
+    width: 2.25rem;
+    height: 2.25rem;
+  }
+
+  .calendar-manage__hint {
+    color: var(--cal-muted);
+  }
+
+  .calendar-manage__members {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  .calendar-manage__member {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 0.5rem;
+    padding: 0.45rem 0.25rem;
+    border-bottom: 1px solid var(--cal-border-subtle);
+  }
+
+  .calendar-manage__identity {
+    flex: 1 1 9rem;
+    min-width: 0;
+  }
+
+  .calendar-manage__role {
+    width: auto;
+    margin-left: auto;
+  }
+
+  .calendar-manage__confirm {
+    padding: 0.5rem 0.25rem;
   }
 }

@@ -1,0 +1,292 @@
+<div class="modal-header">
+  <h4 class="modal-title">
+    <svg [lucideIcon]="isCreate ? icons.LucideCalendarPlus : icons.LucideCalendarCog" aria-hidden="true"></svg>
+    @if (source) {
+      <span>{{ source.name }}</span>
+    } @else {
+      <span l10nTranslate>calendar_new_calendar</span>
+    }
+  </h4>
+  @if (source) {
+    <h4 class="modal-title ms-auto">
+      <span l10nTranslate>{{ isLeaveOnly ? 'calendar_leave' : 'calendar_manage' }}</span>
+    </h4>
+  }
+  <button
+    (click)="onClose()"
+    [attr.aria-label]="'Close' | translate: locale.language"
+    class="btn-close btn-close-white {{ source ? 'ms-2' : 'ms-auto' }}"
+    type="button"
+  ></button>
+</div>
+<div class="modal-body">
+  @if (loading()) {
+    <div class="calendar-manage__loading" role="status">
+      <span class="spinner-border spinner-border-sm" aria-hidden="true"></span>
+      <span l10nTranslate>calendar_loading_details</span>
+    </div>
+  }
+
+  @if (loadError()) {
+    <div class="alert alert-danger d-flex align-items-center justify-content-between gap-2 flex-wrap mb-0" role="alert">
+      <span>{{ loadError() | translate: locale.language }}</span>
+      <button type="button" class="btn btn-default btn-sm" (click)="load()" l10nTranslate>Retry</button>
+    </div>
+  }
+
+  @if (confirm() === 'delete') {
+    <div class="calendar-manage__confirm">
+      <p class="fw-bold mb-1" l10nTranslate>calendar_delete_calendar_question</p>
+      <p class="text-break mb-2">{{ source.name }}</p>
+      <p class="small mb-2">
+        {{ (deleteNow() ? 'calendar_delete_now_warning' : 'calendar_disable_warning') | translate: locale.language : { days: retentionDays } }}
+      </p>
+      @if (isAdmin) {
+        <div class="form-check">
+          <input
+            id="calendar-manage-delete-now"
+            class="form-check-input"
+            type="checkbox"
+            [checked]="deleteNow()"
+            [disabled]="isDeleteNowForced() || submitting()"
+            (change)="deleteNow.set($any($event.target).checked)"
+          />
+          <label class="form-check-label" for="calendar-manage-delete-now" l10nTranslate>calendar_delete_now</label>
+        </div>
+      }
+    </div>
+  } @else if (confirm() === 'leave') {
+    <div class="calendar-manage__confirm">
+      <p class="fw-bold mb-1" l10nTranslate>calendar_leave_question</p>
+      <p class="text-break mb-2">{{ source.name }}</p>
+      <p class="small mb-0" l10nTranslate>calendar_leave_group_hint</p>
+    </div>
+  }
+
+  @if (ready()) {
+    <form id="calendar-manage-form" [formGroup]="form" (ngSubmit)="onSubmit()" [hidden]="!!confirm()" autocomplete="off" novalidate>
+      <tabset [justified]="true" type="pills">
+        <tab customClass="tab-dialog">
+          <ng-template tabHeading>
+            <span class="app-tab-heading">
+              <svg [lucideIcon]="icons.LucideSettings" aria-hidden="true"></svg>
+              <span class="app-tab-label">{{ 'calendar_settings' | translate: locale.language }}</span>
+            </span>
+          </ng-template>
+          <div class="app-tab-content calendar-manage__content row g-3">
+            <div class="col-12 col-lg-6">
+              <label class="form-label" for="calendar-manage-name" l10nTranslate>calendar_name</label>
+              <input
+                id="calendar-manage-name"
+                appAutofocus
+                formControlName="name"
+                type="text"
+                class="form-control"
+                required
+                [class.is-invalid]="form.controls.name.invalid && (form.controls.name.dirty || form.controls.name.touched)"
+                [attr.aria-invalid]="form.controls.name.invalid && (form.controls.name.dirty || form.controls.name.touched)"
+                [attr.aria-describedby]="
+                  form.controls.name.invalid && (form.controls.name.dirty || form.controls.name.touched) ? 'calendar-manage-name-error' : null
+                "
+              />
+              @if (form.controls.name.invalid && (form.controls.name.dirty || form.controls.name.touched)) {
+                <div id="calendar-manage-name-error" class="text-danger small mt-1" role="alert">
+                  @if (form.controls.name.hasError('maxlength')) {
+                    {{ 'calendar_error_max_length' | translate: locale.language : { max: nameMaxLength } }}
+                  } @else {
+                    <span l10nTranslate>calendar_error_required</span>
+                  }
+                </div>
+              }
+
+              <label class="form-label mt-3" for="calendar-manage-description" l10nTranslate>Description</label>
+              <textarea
+                id="calendar-manage-description"
+                formControlName="description"
+                rows="3"
+                class="form-control"
+                [class.is-invalid]="form.controls.description.invalid"
+                [attr.aria-invalid]="form.controls.description.invalid"
+                [attr.aria-describedby]="form.controls.description.invalid ? 'calendar-manage-description-error' : null"
+              ></textarea>
+              @if (form.controls.description.invalid) {
+                <div id="calendar-manage-description-error" class="text-danger small mt-1" role="alert">
+                  {{ 'calendar_error_max_length' | translate: locale.language : { max: descriptionMaxLength } }}
+                </div>
+              }
+
+              <fieldset class="mt-3">
+                <legend class="form-label fs-6 float-none w-auto mb-1" l10nTranslate>calendar_color</legend>
+                <div class="calendar-palette__swatches">
+                  @for (swatch of swatches; track swatch.value) {
+                    <label class="calendar-swatch" [style.--cal-swatch]="swatch.value" [attr.title]="swatch.labelKey | translate: locale.language">
+                      <input type="radio" class="calendar-swatch__input" formControlName="color" [value]="swatch.value" [attr.value]="swatch.value" />
+                      <span class="calendar-swatch__chip" aria-hidden="true"></span>
+                      <span class="visually-hidden">{{ swatch.labelKey | translate: locale.language }}</span>
+                    </label>
+                  }
+                </div>
+              </fieldset>
+            </div>
+
+            <div class="col-12 col-lg-6">
+              <label class="form-label" for="calendar-manage-timezone" l10nTranslate>calendar_timezone</label>
+              <select id="calendar-manage-timezone" formControlName="timezone" class="form-select">
+                @for (zone of timeZones; track zone) {
+                  <option [value]="zone">{{ zone }}</option>
+                }
+              </select>
+
+              <fieldset class="mt-3">
+                <legend class="form-label fs-6 float-none w-auto mb-1" l10nTranslate>calendar_conflict_policy</legend>
+                @for (policy of [policies.WARN, policies.BLOCK]; track policy) {
+                  <div class="form-check">
+                    <input
+                      [id]="'calendar-manage-policy-' + policy"
+                      class="form-check-input"
+                      type="radio"
+                      formControlName="conflictPolicy"
+                      [value]="policy"
+                      [attr.aria-describedby]="'calendar-manage-policy-' + policy + '-hint'"
+                    />
+                    <label class="form-check-label" [for]="'calendar-manage-policy-' + policy">
+                      {{ 'calendar_policy_' + policy | translate: locale.language }}
+                    </label>
+                    <div class="small calendar-manage__hint" [id]="'calendar-manage-policy-' + policy + '-hint'">
+                      {{ 'calendar_policy_' + policy + '_hint' | translate: locale.language }}
+                    </div>
+                  </div>
+                }
+              </fieldset>
+
+              @if (!isCreate) {
+                <div class="form-check form-switch mt-3">
+                  <input id="calendar-manage-enabled" class="form-check-input" type="checkbox" role="switch" formControlName="enabled" />
+                  <label class="form-check-label" for="calendar-manage-enabled" l10nTranslate>calendar_enabled</label>
+                </div>
+                <div role="status">
+                  @if (!form.controls.enabled.value) {
+                    <div class="small text-danger mt-1">
+                      {{ 'calendar_disable_warning' | translate: locale.language : { days: retentionDays } }}
+                    </div>
+                  }
+                </div>
+              }
+            </div>
+          </div>
+        </tab>
+
+        <tab customClass="tab-dialog">
+          <ng-template tabHeading>
+            <span class="app-tab-heading">
+              <svg [lucideIcon]="icons.LucideUsersRound" aria-hidden="true"></svg>
+              <span class="app-tab-label">{{ 'calendar_members' | translate: locale.language }}</span>
+              <span class="app-tab-count">{{ members().length }}</span>
+            </span>
+          </ng-template>
+          <div class="app-tab-content calendar-manage__content">
+            <!-- Enter picks a search result, it must not save the calendar -->
+            <div class="calendar-manage__search" (keydown.enter)="$event.preventDefault()">
+              <app-user-search
+                [members]="picked()"
+                (membersChange)="addMember($event)"
+                [searchFunction]="searchMembers"
+                [inputLabel]="'calendar_add_member' | translate: locale.language"
+                [editMode]="false"
+              />
+            </div>
+
+            @if (managerMissing()) {
+              <div class="small text-danger mb-2" role="alert" l10nTranslate>calendar_error_no_manager</div>
+            }
+
+            <ul class="calendar-manage__members">
+              @for (member of members(); track member.key) {
+                <li class="calendar-manage__member" [attr.data-member]="member.key">
+                  @if (member.userId !== null && member.login) {
+                    <img alt="" class="avatar-base-img" height="32" width="32" [src]="avatarUrl(member.login)" />
+                  } @else {
+                    <span class="circle-primary-icon" aria-hidden="true">
+                      <svg [lucideIcon]="icons.LucideUsersRound"></svg>
+                    </span>
+                  }
+                  <div class="calendar-manage__identity">
+                    <div class="text-truncate" [attr.title]="member.name">{{ member.name }}</div>
+                    <div class="small text-truncate calendar-manage__hint">
+                      @if (member.login) {
+                        <span>{{ member.login }} · </span>
+                      }
+                      <span>{{ member.type | translate: locale.language }}</span>
+                    </div>
+                  </div>
+                  <select
+                    class="form-select form-select-sm calendar-manage__role"
+                    [attr.aria-label]="'calendar_role_of' | translate: locale.language : { name: member.name }"
+                    (change)="setRole(member, $event)"
+                  >
+                    @for (role of rolesOf(member); track role) {
+                      <option [value]="role" [selected]="role === member.role">{{ roleLabelKeys[role] | translate: locale.language }}</option>
+                    }
+                  </select>
+                  <button
+                    type="button"
+                    class="btn btn-danger btn-sm"
+                    data-remove
+                    [attr.aria-label]="'calendar_remove_member' | translate: locale.language : { name: member.name }"
+                    (click)="removeMember(member)"
+                  >
+                    <svg [lucideIcon]="icons.LucideX" aria-hidden="true"></svg>
+                  </button>
+                </li>
+              }
+            </ul>
+          </div>
+        </tab>
+      </tabset>
+    </form>
+  }
+
+  @if (error()) {
+    <div class="alert alert-danger mt-3 mb-0" role="alert">{{ error() | translate: locale.language }}</div>
+  }
+</div>
+<div class="modal-footer">
+  @if (confirm()) {
+    <button
+      (click)="onCancel()"
+      [disabled]="submitting()"
+      appAutofocus
+      [autoSelect]="false"
+      class="btn btn-secondary ms-auto"
+      data-cancel
+      type="button"
+      l10nTranslate
+    >
+      Cancel
+    </button>
+    <button (click)="onConfirm()" [disabled]="submitting()" class="btn btn-danger d-inline-flex align-items-center gap-2" data-confirm type="button">
+      @if (submitting()) {
+        <span class="spinner-border spinner-border-sm" aria-hidden="true"></span>
+      }
+      <span l10nTranslate>{{ confirm() === 'leave' ? 'calendar_leave' : 'Delete' }}</span>
+    </button>
+  } @else {
+    @if (!isCreate && canDelete()) {
+      <button (click)="askConfirmation('delete')" [disabled]="submitting()" class="btn btn-danger" data-action="delete" type="button" l10nTranslate>
+        Delete
+      </button>
+    }
+    @if (!isCreate && canLeave()) {
+      <button (click)="askConfirmation('leave')" [disabled]="submitting()" class="btn btn-default" data-action="leave" type="button" l10nTranslate>
+        calendar_leave
+      </button>
+    }
+    <button (click)="onCancel()" class="btn btn-secondary ms-auto" data-cancel type="button" l10nTranslate>Cancel</button>
+    <button form="calendar-manage-form" [disabled]="!canSubmit()" class="btn btn-primary d-inline-flex align-items-center gap-2" type="submit">
+      @if (submitting()) {
+        <span class="spinner-border spinner-border-sm" aria-hidden="true"></span>
+      }
+      <span l10nTranslate>{{ isCreate ? 'calendar_create_calendar' : 'Save' }}</span>
+    </button>
+  }
+</div>

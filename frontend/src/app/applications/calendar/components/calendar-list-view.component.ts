@@ -4,6 +4,7 @@ import {
   LucideCalendar,
   LucideDynamicIcon,
   LucideExternalLink,
+  LucideLock,
   LucideMapPin,
   LucidePencil,
   LucidePlus,
@@ -14,7 +15,9 @@ import { L10N_LOCALE, L10nLocale, L10nTranslateDirective, L10nTranslatePipe, L10
 import { TooltipModule } from 'ngx-bootstrap/tooltip'
 import { map } from 'rxjs'
 import { LayoutService } from '../../../layout/layout.service'
+import type { CalendarSource } from '../interfaces/calendar.interface'
 import type { CalendarEventModel } from '../models/calendar-event.model'
+import { injectEventAppearance } from '../utils/calendar-source.utils'
 import { buildMonthDayGroups, type CalendarListDayGroup, resolveIntlLocale } from '../utils/calendar-view.utils'
 
 @Component({
@@ -26,6 +29,7 @@ export class CalendarListViewComponent {
   readonly anchorDate = input.required<Date>()
   readonly events = input.required<readonly CalendarEventModel[]>()
   readonly canCreate = input(false)
+  readonly sources = input<readonly CalendarSource[]>([])
   readonly hasActiveFilter = input(false)
   // The events of the month may still be on their way: an empty listing is not conclusive yet
   readonly loading = input(false)
@@ -38,12 +42,15 @@ export class CalendarListViewComponent {
   protected readonly icons = {
     LucideCalendar,
     LucideExternalLink,
+    LucideLock,
     LucideMapPin,
     LucidePencil,
     LucidePlus,
     LucideTrash2,
     LucideVideo
   }
+
+  protected readonly appearance = injectEventAppearance(() => this.sources())
 
   private readonly layout = inject(LayoutService)
   private readonly translation = inject(L10nTranslationService)
